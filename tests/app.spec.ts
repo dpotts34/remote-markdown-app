@@ -184,16 +184,7 @@ test('GitHub requests use only allowed headers and reread uncached content', asy
   expect(github.files.size).toBeGreaterThan(0);
 });
 
-test('large folders with 3,000 notes open quickly', async ({ page }) => {
-  const notes = new Map<string, string>();
-  for (let index = 0; index < 3000; index += 1) notes.set(`Large/${String(index).padStart(4, '0')}.md`, `# Note ${index}`);
-  await connected(page, new StandInGitHub({ files: notes }));
-  const started = Date.now();
-  await page.getByRole('link', { name: 'Large' }).click();
-  await expect(page.getByRole('link', { name: '2999' })).toBeVisible({ timeout: 2500 });
-  expect(Date.now() - started).toBeLessThan(2500);
-  await expect(page.locator('.file-list li')).toHaveCount(3000);
-});
+
 
 test('GitHub connections are restricted to its API and scripts stay bundled', async ({ page }) => {
   await new StandInGitHub().install(page);

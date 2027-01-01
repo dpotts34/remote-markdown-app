@@ -81,12 +81,23 @@ test('a truncated GitHub tree remains browsable with an incomplete-list warning'
   await expect(page.getByRole('alert')).toContainText(/incomplete|could not return the complete file list/i);
 });
 
-test('search stays responsive across 3,000 notes', async ({ page }) => {
+test('folders and search stay responsive across 3,000 notes', async ({ page }) => {
   const files = new Map<string, string>();
-  for (let index = 0; index < 3000; index += 1) files.set(`Folder/Entry ${index}.md`, `# Entry ${index}`);
+  for (let index = 0; index < 3000; index += 1) files.set(`Large/${String(index).padStart(4, '0')}.md`, `# Note ${index}`);
   await connected(page, new StandInGitHub({ files }));
-  const started = Date.now();
-  await page.getByRole('searchbox', { name: 'Find a note' }).fill('Entry 2999');
-  await expect(page.getByRole('link', { name: /Entry 2999.*Folder/ })).toBeVisible({ timeout: 2500 });
-  expect(Date.now() - started).toBeLessThan(2500);
+  const folderStarted = Date.now();
+  await page.getByRole('link', { name: 'Large' }).click();
+  await expect(page.getByRole('link', { name: '0000' })).toBeVisible({ timeout: 2500 });
+  expect(Date.now() - folderStarted).toBeLessThan(2500);
+  await expect(page.locator('.file-list li')).toHaveCount(100);
+  await expect(page.getByText('Showing 100 of 3000 items')).toBeVisible();
+  await page.getByRole('button', { name: 'Show more items' }).click();
+  await expect(page.locator('.file-list li')).toHaveCount(200);
+  const searchStarted = Date.now();
+  await page.getByRole('searchbox', { name: 'Find a note' }).fill('2999');
+  await expect(page.getByRole('link', { name: /2999.*Large/ })).toBeVisible({ timeout: 2500 });
+  expect(Date.now() - searchStarted).toBeLessThan(2500);
+  await page.getByRole('searchbox', { name: 'Find a note' }).fill('0');
+  await expect(page.locator('.search-results li')).toHaveCount(100);
+  await expect(page.getByRole('button', { name: 'Show more results' })).toBeVisible();
 });

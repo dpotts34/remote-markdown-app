@@ -53,6 +53,7 @@ button:disabled { opacity: .65; cursor: wait; }
 .search-label { display: grid; gap: 7px; margin: 10px 0 14px; color: #586057; font-size: .85rem; }
 .search-result-label { display: grid; min-width: 0; gap: 3px; }
 .search-result-label strong { overflow-wrap: anywhere; }
+.more-items { display: block; width: 100%; margin-top: 14px; }
 .search-result-label small { color: #687067; font-size: .8rem; font-weight: 450; overflow-wrap: anywhere; }
 .incomplete-warning { max-width: 720px; margin: 0 auto 10px; font-size: .85rem; }
 .markdown-body pre { white-space: pre-wrap; }

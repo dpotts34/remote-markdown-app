@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'preact/hooks';
 import { childrenOf, type NoteFile } from '../files/file-list';
 
 interface Props {
@@ -9,6 +10,8 @@ interface Props {
 }
 
 export function FolderScreen({ files, path, showHidden, onOpen, onBack }: Props) {
+  const [visibleCount, setVisibleCount] = useState(100);
+  useEffect(() => setVisibleCount(100), [path, showHidden, files]);
   const children = childrenOf(files, path, showHidden);
   const crumbs = path ? path.split('/') : [];
   const parent = crumbs.slice(0, -1).join('/');
@@ -24,11 +27,13 @@ export function FolderScreen({ files, path, showHidden, onOpen, onBack }: Props)
         return <span key={target}><span aria-hidden="true"> / </span><a href={`#/folder/${encodeURIComponent(target)}`} onClick={(event) => { event.preventDefault(); onOpen(target, true); }}>{crumb}</a></span>;
       })}
     </nav>
-    {children.length ? <ul class="file-list">{children.map(item => <li key={item.path}>
+    {children.length > visibleCount && <p class="small-note">Showing {visibleCount} of {children.length} items</p>}
+    {children.length > visibleCount && <button class="more-items" onClick={() => setVisibleCount(count => count + 100)}>Show more items</button>}
+    {children.length ? <ul class="file-list">{children.slice(0, visibleCount).map(item => <li key={item.path}>
       <a href={`#/${item.type === 'tree' ? 'folder' : 'note'}/${encodeURIComponent(item.path)}`} onClick={(event) => { event.preventDefault(); onOpen(item.path, item.type === 'tree'); }}>
         <span class="file-icon" aria-hidden="true">{item.type === 'tree' ? '▰' : '▤'}</span><span>{item.name}</span><span class="chevron" aria-hidden="true">›</span>
       </a>
     </li>)}</ul> : <p class="empty-state">This folder is empty.</p>}
-    <p class="small-note">{children.length} {children.length === 1 ? 'item' : 'items'}</p>
+    {children.length <= visibleCount && <p class="small-note">{children.length} {children.length === 1 ? 'item' : 'items'}</p>}
   </main>;
 }

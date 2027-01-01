@@ -21,7 +21,14 @@ export async function loadFileList(owner: string, repo: string, branch: string, 
 }
 
 export function isHidden(path: string): boolean {
-  return path.split('/').some(part => part.startsWith('.'));
+  let segmentStart = 0;
+  for (let index = 0; index <= path.length; index += 1) {
+    if (index === path.length || path[index] === '/') {
+      if (path[segmentStart] === '.') return true;
+      segmentStart = index + 1;
+    }
+  }
+  return false;
 }
 
 export function isTextFile(path: string): boolean {
