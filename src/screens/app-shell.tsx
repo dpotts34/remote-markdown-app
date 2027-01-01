@@ -8,6 +8,8 @@ import { listDrafts, removeAllDrafts } from '../edit/drafts';
 import { abortPendingRequests, getRepository } from '../github/api';
 import { waitForRunningSave } from '../edit/save';
 import { NoteScreen } from './note';
+import { PdfScreen } from './pdf';
+import { ImageScreen } from './image';
 import { SearchScreen } from './search';
 import { SessionScreen } from './session';
 
@@ -23,12 +25,22 @@ function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }
   const { files, truncated, refreshVersion, refreshing, changed, refreshError, pullPrompt, refresh, updateSha } = useRepositoryFileList();
   return <>
     {truncated && <p role="alert" class="error incomplete-warning">GitHub returned an incomplete file list. Some notes or folders may be missing.</p>}
-    {route.screen === 'note'
+    {route.screen === 'image'
+      ? <ImageScreen settings={settings} files={files} path={route.path} onBack={() => {
+          const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
+          goBack(() => routeTo('folder', parent));
+        }} />
+      : route.screen === 'note'
       ? <NoteScreen key={route.path} settings={settings} files={files} path={route.path} refreshVersion={refreshVersion} heading={route.heading} retrySignal={retrySignal} refreshing={refreshing} changed={changed} refreshError={refreshError} pullPrompt={pullPrompt} refresh={refresh} onBack={() => {
           const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
           goBack(() => routeTo('folder', parent));
         }} onOpen={nextPath => routeTo('note', nextPath)} onSaved={updateSha} />
-      : <SearchScreen files={files} query={route.screen === 'search' ? route.query : ''} folder={route.screen === 'folder' ? route.path : ''} showHidden={settings.showHidden} onHiddenChange={showHidden => onSettings({ ...settings, showHidden })} onQueryChange={onQueryChange} onOpen={(nextPath, isFolder) => routeTo(isFolder ? 'folder' : 'note', nextPath)} refreshing={refreshing} changed={changed} refreshError={refreshError} pullPrompt={pullPrompt} refresh={refresh} />}
+      : route.screen === 'pdf'
+        ? <PdfScreen settings={settings} files={files} path={route.path} page={route.page} onBack={() => {
+            const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
+            goBack(() => routeTo('folder', parent));
+          }} />
+        : <SearchScreen files={files} query={route.screen === 'search' ? route.query : ''} folder={route.screen === 'folder' ? route.path : ''} showHidden={settings.showHidden} onHiddenChange={showHidden => onSettings({ ...settings, showHidden })} onQueryChange={onQueryChange} onOpen={(nextPath, isFolder) => routeTo(isFolder ? 'folder' : nextPath.toLowerCase().endsWith('.pdf') ? 'pdf' : /\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|heic)$/i.test(nextPath) ? 'image' : 'note', nextPath)} refreshing={refreshing} changed={changed} refreshError={refreshError} pullPrompt={pullPrompt} refresh={refresh} />}
   </>;
 }
 

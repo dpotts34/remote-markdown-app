@@ -5,25 +5,33 @@ export interface ResolvedNoteLink {
   heading?: string;
 }
 
+const indexCache = new WeakMap<NoteFile[], Map<boolean, NoteIndex>>();
+
 interface NoteIndex {
   byPath: Map<string, NoteFile>;
   byName: Map<string, NoteFile[]>;
   bySuffix: Map<string, NoteFile[]>;
 }
 
-const indices = new WeakMap<NoteFile[], NoteIndex>();
-
 export function resolveNoteLink(target: string, files: NoteFile[], currentPath: string): ResolvedNoteLink | null {
+  return resolveFile(target, files, currentPath, true);
+}
+
+export function resolveAttachmentLink(target: string, files: NoteFile[], currentPath: string): ResolvedNoteLink | null {
+  return resolveFile(target, files, currentPath, false);
+}
+
+function resolveFile(target: string, files: NoteFile[], currentPath: string, notesOnly: boolean): ResolvedNoteLink | null {
   const [rawPath, ...headingParts] = target.split('#');
   const heading = headingParts.length ? headingParts.join('#') : undefined;
   const query = rawPath.trim();
-  if (!query) return heading ? { path: currentPath, heading } : null;
+  if (!query) return heading && notesOnly ? { path: currentPath, heading } : null;
 
   let requestedPath: string;
   try { requestedPath = decodeURIComponent(query); } catch { requestedPath = query; }
   requestedPath = requestedPath.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^\.\//, '');
-  const normalized = /\.md$/i.test(requestedPath) ? requestedPath : `${requestedPath}.md`;
-  const index = indexFor(files);
+  const normalized = notesOnly && !/\.md$/i.test(requestedPath) ? `${requestedPath}.md` : requestedPath;
+  const index = indexFor(files, notesOnly);
 
   if (query.startsWith('./') || query.startsWith('../')) {
     const resolvedPath = normalizePath(`${folderOf(currentPath)}/${normalized}`).toLocaleLowerCase();
@@ -44,27 +52,32 @@ export function resolveNoteLink(target: string, files: NoteFile[], currentPath: 
     return { path: nearest.path, heading };
   }
 
-  const name = normalized.slice(normalized.lastIndexOf('/') + 1).replace(/\.md$/i, '').toLocaleLowerCase();
+  const name = normalized.slice(normalized.lastIndexOf('/') + 1).replace(notesOnly ? /\.md$/i : /$^/, '').toLocaleLowerCase();
   const matches = index.byName.get(name);
   if (!matches?.length) return null;
   const nearest = [...matches].sort((left, right) => comparePaths(left.path, right.path, folderOf(currentPath).split('/').filter(Boolean)))[0];
   return { path: nearest.path, heading };
 }
 
-function indexFor(files: NoteFile[]): NoteIndex {
-  const saved = indices.get(files);
-  if (saved) return saved;
+function indexFor(files: NoteFile[], notesOnly: boolean): NoteIndex {
+  let kinds = indexCache.get(files);
+  if (!kinds) {
+    kinds = new Map();
+    indexCache.set(files, kinds);
+  }
+  const cached = kinds.get(notesOnly);
+  if (cached) return cached;
   const index: NoteIndex = { byPath: new Map(), byName: new Map(), bySuffix: new Map() };
   for (const file of files) {
-    if (file.type !== 'blob' || !file.path.toLowerCase().endsWith('.md')) continue;
+    if (file.type !== 'blob' || (notesOnly && !file.path.toLowerCase().endsWith('.md'))) continue;
     const lowerPath = file.path.toLocaleLowerCase();
     index.byPath.set(lowerPath, file);
-    const name = file.path.slice(file.path.lastIndexOf('/') + 1).replace(/\.md$/i, '').toLocaleLowerCase();
+    const name = file.path.slice(file.path.lastIndexOf('/') + 1).replace(notesOnly ? /\.md$/i : /$^/, '').toLocaleLowerCase();
     append(index.byName, name, file);
     const parts = lowerPath.split('/');
     for (let start = 0; start < parts.length; start++) append(index.bySuffix, parts.slice(start).join('/'), file);
   }
-  indices.set(files, index);
+  kinds.set(notesOnly, index);
   return index;
 }
 

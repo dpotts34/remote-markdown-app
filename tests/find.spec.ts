@@ -168,7 +168,7 @@ test('hidden files and folders are opt-in, remembered, and hidden text files ope
   await page.getByRole('link', { name: '.hidden', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Secret' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'config.json' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'image.png' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'image.png' })).toBeVisible();
   await page.getByRole('link', { name: 'config.json' }).click();
   await expect(page.getByText('{"visible": true}')).toBeVisible();
   await page.reload();

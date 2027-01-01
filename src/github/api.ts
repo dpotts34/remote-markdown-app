@@ -178,12 +178,21 @@ function decodeBase64Bytes(content: string): Uint8Array {
   return Uint8Array.from(binary, character => character.charCodeAt(0));
 }
 
-export async function getBlob(owner: string, repo: string, sha: string, token: string): Promise<string> {
+async function getBlobBytes(owner: string, repo: string, sha: string, token: string): Promise<Uint8Array> {
   const blob = await github<{ encoding: string; content: string }>(`${repoPath(owner, repo)}/git/blobs/${encodeURIComponent(sha)}`, token);
   if (blob.encoding !== 'base64') throw new Error('GitHub returned an unsupported file format.');
-  const text = decodeTextContent(decodeBase64Bytes(blob.content));
+  return decodeBase64Bytes(blob.content);
+}
+
+export async function getBlob(owner: string, repo: string, sha: string, token: string): Promise<string> {
+  const text = decodeTextContent(await getBlobBytes(owner, repo, sha, token));
   if (text === null) throw new NotTextError();
   return text;
+}
+
+export async function getAttachment(owner: string, repo: string, sha: string, token: string, mediaType: string): Promise<Blob> {
+  const bytes = await getBlobBytes(owner, repo, sha, token);
+  return new Blob([new Uint8Array(bytes).buffer], { type: mediaType });
 }
 
 export interface SavedContent {

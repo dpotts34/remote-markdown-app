@@ -1,11 +1,17 @@
 import { goBack, replaceHistoryState } from './scroll';
 
-export type Route = { screen: 'setup' } | { screen: 'folder'; path: string } | { screen: 'note'; path: string; heading?: string } | { screen: 'search'; query: string };
+export type Route = { screen: 'setup' } | { screen: 'folder'; path: string } | { screen: 'note'; path: string; heading?: string } | { screen: 'pdf'; path: string; page?: number } | { screen: 'image'; path: string } | { screen: 'search'; query: string };
 
 export function readRoute(): Route {
   const hash = location.hash.slice(1);
   try {
     if (hash.startsWith('/folder/')) return { screen: 'folder', path: decodeURIComponent(hash.slice('/folder/'.length)) };
+    if (hash.startsWith('/pdf/')) {
+      const [routePath, query = ''] = hash.slice('/pdf/'.length).split('?');
+      const requestedPage = Number(new URLSearchParams(query).get('page'));
+      return { screen: 'pdf', path: decodeURIComponent(routePath), page: requestedPage > 0 ? requestedPage : undefined };
+    }
+    if (hash.startsWith('/image/')) return { screen: 'image', path: decodeURIComponent(hash.slice('/image/'.length)) };
     if (hash.startsWith('/note/')) {
       const target = hash.slice('/note/'.length);
       const split = target.indexOf('#');
@@ -21,7 +27,7 @@ export function readRoute(): Route {
   return { screen: 'setup' };
 }
 
-export function routeTo(screen: 'folder' | 'note' | 'search', path = '', heading?: string): void {
+export function routeTo(screen: 'folder' | 'note' | 'pdf' | 'image' | 'search', path = '', heading?: string): void {
   const next = `#/${screen}/${encodeURIComponent(path)}${screen === 'note' && heading ? `#${encodeURIComponent(heading)}` : ''}`;
   if (screen === 'search') {
     const current = readRoute();

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { getBlob, GitHubError } from '../github/api';
+import { observeAttachments } from '../attachments/lazy-attachments';
 import { isTextFile, type NoteFile } from '../files/file-list';
 import { readDraft, removeDraft, writeDraft, type NoteDraft } from '../edit/drafts';
 import { saveDraft, waitForRunningSave } from '../edit/save';
@@ -54,7 +55,14 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
   const [storageError, setStorageError] = useState(false);
   const [rendered, setRendered] = useState<RenderedContent | null>(null);
   const article = useRef<HTMLElement>(null);
+  const attachmentCache = useRef(new Map<string, Promise<Blob>>());
+  const attachmentUrls = useRef(new Map<string, string>());
+  const noteCache = useRef(new Map<string, Promise<string>>());
   const latestFiles = useRef(files);
+  useEffect(() => () => {
+    for (const url of attachmentUrls.current.values()) URL.revokeObjectURL(url);
+    attachmentUrls.current.clear();
+  }, []);
   const renderVersion = useRef(0);
   const scrollRestoreKey = useRef('');
   latestFiles.current = files;
@@ -76,9 +84,11 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
     };
   }, [editing]);
 
+
   useEffect(() => {
     if (state.path === path && state.status === 'ready') return;
     let active = true;
+
     setState({ path, status: 'loading' });
     const [owner, repo] = settings.repo.split('/');
     async function openNote() {
@@ -147,6 +157,20 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
     });
     return () => { active = false; };
   }, [refreshVersion]);
+
+  useEffect(() => {
+    if (state.path !== path || state.status !== 'ready' || editing || rendered?.path !== path || rendered.source !== displayText || !article.current) return;
+    return observeAttachments(article.current, {
+      owner: settings.repo.split('/')[0],
+      repo: settings.repo.split('/')[1],
+      token: settings.token,
+      files,
+      currentPath: path,
+      cache: attachmentCache.current,
+      urls: attachmentUrls.current,
+      noteCache: noteCache.current,
+    });
+  }, [state, editing, path, settings.repo, settings.token, files, rendered, displayText]);
 
   useEffect(() => {
     if (state.status !== 'ready' || editing || (rendered?.path === path && rendered.source === displayText && rendered.files === files)) return;

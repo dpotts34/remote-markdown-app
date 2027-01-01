@@ -156,7 +156,7 @@ test('checkbox-looking code stays plain and unsupported custom task states are n
 });
 
 // #5 supplies embedded-note content and the `data-embedded` marker this assertion covers.
-test.skip('embedded note checkboxes remain display-only', async ({ page }) => {
+test('embedded note checkboxes remain display-only', async ({ page }) => {
   const github = new StandInGitHub({ files: new Map([
     ['Tasks.md', '![[Embedded]]'],
     ['Embedded.md', '- [ ] inside'],
