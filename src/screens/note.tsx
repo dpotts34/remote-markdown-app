@@ -4,6 +4,7 @@ import { isTextFile, type NoteFile } from '../files/file-list';
 import { renderMarkdown } from '../markdown/render';
 import { renderPlainText } from '../markdown/plain-text';
 import { NotTextError } from '../files/text-content';
+import { headingId } from '../markdown/heading-id';
 import { finishScrollRestore, restoreScrollPosition } from '../routes/scroll';
 import type { SavedSettings } from '../session/settings';
 
@@ -56,7 +57,7 @@ export function NoteScreen({ settings, files, path, heading, onBack }: Props) {
     if (state.path !== path || state.status === 'loading') return;
     if (state.status === 'ready') {
       if (!restoreScrollPosition() && heading) {
-        const id = heading.startsWith('^') ? heading.slice(1) : heading.toLocaleLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '-');
+        const id = heading.startsWith('^') ? heading.slice(1) : headingId(heading);
         article.current?.querySelector<HTMLElement>(`#${CSS.escape(id)}`)?.scrollIntoView({ block: 'start' });
       }
     }
