@@ -24,7 +24,7 @@ test('a note can be edited, saved as one commit, and reopened without reloading 
   await expect(page.getByText('A small saved change.')).toBeVisible();
   expect(github.commits).toHaveLength(1);
   expect(github.files.get('Folder/Read me.md')).toContain('A small saved change.');
-  expect(github.requests.filter(request => request.path.endsWith('/git/trees/main'))).toHaveLength(1);
+  expect(github.requests.filter(request => request.path.includes('/git/trees/'))).toHaveLength(1);
   await page.getByRole('button', { name: 'Back' }).click();
   await page.getByRole('link', { name: 'Read me', exact: true }).click();
   await expect(page.locator('.markdown-body')).toContainText('A small saved change.');
@@ -361,7 +361,7 @@ test('an offline or deleted note still opens its saved draft', async ({ page }) 
   await page.getByLabel('Note text').fill('recover this offline draft');
   github.goOffline();
   await page.reload();
-  await expect(page.getByRole('alert')).toContainText(/draft/i);
+  await expect(page.locator('.draft-indicator')).toContainText(/draft/i);
   await page.getByRole('button', { name: 'Edit' }).click();
   await expect(page.getByLabel('Note text')).toHaveValue('recover this offline draft');
 
