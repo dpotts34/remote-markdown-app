@@ -18,7 +18,7 @@ export function childrenOf(files: NoteFile[], folder: string): NoteFile[] {
   const children = new Map<string, NoteFile>();
   for (const file of files) {
     if (file.path.split('/').some(part => part.startsWith('.'))) continue;
-    if (file.type !== 'tree' && (file.type !== 'blob' || !file.path.toLowerCase().endsWith('.md'))) continue;
+    if (file.type !== 'tree' && (file.type !== 'blob' || ! /\.(?:md|markdown|txt|text|rst|csv|tsv|json|ya?ml|toml|ini|cfg|conf|properties|log|xml|html?|css|js|ts|sh|py|sql)$/i.test(file.path))) continue;
     if (!file.path.startsWith(prefix)) continue;
     const remainder = file.path.slice(prefix.length);
     if (!remainder) continue;

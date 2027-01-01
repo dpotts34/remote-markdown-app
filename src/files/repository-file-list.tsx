@@ -6,6 +6,7 @@ import type { SavedSettings } from '../session/settings';
 interface SharedFileList {
   files: NoteFile[];
   reload(): void;
+  updateSha(path: string, sha: string): void;
 }
 
 const FileListContext = createContext<SharedFileList | null>(null);
@@ -23,6 +24,10 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
 
   function reload() {
     setAttempt(value => value + 1);
+  }
+
+  function updateSha(path: string, sha: string) {
+    setFiles(current => current?.map(file => file.path === path ? { ...file, sha } : file) ?? current);
   }
 
   useEffect(() => {
@@ -48,7 +53,7 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
     </main>;
   }
   if (!files) return <main class="panel loading-panel"><p>Loading your notes…</p></main>;
-  return <FileListContext.Provider value={{ files, reload }}>{children}</FileListContext.Provider>;
+  return <FileListContext.Provider value={{ files, reload, updateSha }}>{children}</FileListContext.Provider>;
 }
 
 export function useRepositoryFileList(): SharedFileList {

@@ -73,7 +73,7 @@ test('the shared list retains hidden and non-Markdown entries', async ({ page })
   await page.evaluate(() => { location.hash = `#/note/${encodeURIComponent('.hidden/Secret.md')}`; });
   await expect(page.getByRole('heading', { name: 'Hidden note' })).toBeVisible();
   await page.evaluate(() => { location.hash = '#/folder/Attachments'; });
-  await expect(page.getByText('This folder is empty.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'README.txt' })).toBeVisible();
   await page.evaluate(() => { location.hash = `#/note/${encodeURIComponent('Attachments/README.txt')}`; });
   await expect(page.getByRole('heading', { name: 'Plain text attachment' })).toBeVisible();
 });

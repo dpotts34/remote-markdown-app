@@ -27,7 +27,7 @@ export function SetupScreen(props: Props) {
       {props.error && <p role="alert" class="error">{props.error}</p>}
       <button type="submit" disabled={props.busy}>{props.busy ? 'Connecting…' : 'Connect repository'}</button>
     </form>
-    <p class="small-note">The app reads notes. Saving changes isn't available yet.</p>
+    <p class="small-note">Edit and save notes directly to GitHub. Unsaved drafts are kept in this browser until saved or discarded.</p>
     <p class="home-hint">Tip: use your browser’s Add to Home Screen option for quick access.</p>
   </main>;
 }

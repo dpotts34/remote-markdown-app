@@ -92,8 +92,12 @@ export class StandInGitHub {
   readonly files: Map<string, string>;
   lastFailure = '';
   readonly requests: Array<{ method: string; path: string; headers: Record<string, string> }> = [];
+  readonly commits: Array<{ path: string; message: string; content: string }> = [];
   private offline = false;
   private nextBlobDelay = 0;
+  private nextSaveDelay = 0;
+  private loseSaveReply = false;
+  private writesDenied = false;
 
   constructor(options: Options = {}) {
     this.repo = options.repo ?? DEFAULT_REPO;
@@ -108,8 +112,29 @@ export class StandInGitHub {
   goOnline(): void {
     this.offline = false;
   }
+
+  changeFromElsewhere(path: string, content: string): void {
+    this.files.set(path, content);
+  }
+
   delayNextBlob(milliseconds: number): void {
     this.nextBlobDelay = milliseconds;
+  }
+
+  delayNextSave(milliseconds: number): void {
+    this.nextSaveDelay = milliseconds;
+  }
+
+  loseNextSaveReply(): void {
+    this.loseSaveReply = true;
+  }
+
+  denyWrites(): void {
+    this.writesDenied = true;
+  }
+
+  allowWrites(): void {
+    this.writesDenied = false;
   }
 
 
@@ -189,6 +214,74 @@ export class StandInGitHub {
     if (url.pathname === `${prefix}/git/ref/heads/main`) {
       await fulfill({ json: { ref: 'refs/heads/main', object: { sha: tree.commitSha, type: 'commit' } } });
       return;
+    }
+    const contentsPrefix = `${prefix}/contents/`;
+    if (url.pathname.startsWith(contentsPrefix)) {
+      const path = decodeURIComponent(url.pathname.slice(contentsPrefix.length));
+      const content = this.files.get(path);
+      if (request.method() === 'GET') {
+        if (content === undefined) {
+          this.lastFailure = 'Not Found';
+          await fulfill({ status: 404, json: { message: this.lastFailure } });
+          return;
+        }
+        const bytes = Buffer.from(content, 'utf8');
+        await fulfill({ json: { name: path.slice(path.lastIndexOf('/') + 1), path, sha: sha1('blob', bytes), size: bytes.byteLength, content: bytes.toString('base64'), encoding: 'base64', type: 'file' } });
+        return;
+      }
+      if (request.method() === 'PUT') {
+        if (this.writesDenied) {
+          this.lastFailure = 'Resource not accessible by integration';
+          await fulfill({ status: 403, json: { message: this.lastFailure } });
+          return;
+        }
+        if (content === undefined) {
+          this.lastFailure = 'Not Found';
+          await fulfill({ status: 404, json: { message: this.lastFailure } });
+          return;
+        }
+        let body: { message?: string; content?: string; sha?: string };
+        try {
+          body = request.postDataJSON() as typeof body;
+        } catch {
+          this.lastFailure = 'Invalid request.';
+          await fulfill({ status: 422, json: { message: this.lastFailure, errors: [] } });
+          return;
+        }
+        if (!body.message || !body.content || !body.sha) {
+          this.lastFailure = 'Invalid request.';
+          await fulfill({ status: 422, json: { message: this.lastFailure, errors: [] } });
+          return;
+        }
+        const delay = this.nextSaveDelay;
+        this.nextSaveDelay = 0;
+        if (delay > 0) await new Promise<void>(resolve => setTimeout(resolve, delay));
+        const currentSha = sha1('blob', Buffer.from(content, 'utf8'));
+        if (body.sha !== currentSha) {
+          this.lastFailure = 'sha does not match';
+          await fulfill({ status: 409, json: { message: this.lastFailure } });
+          return;
+        }
+        let saved: string;
+        try {
+          saved = Buffer.from(body.content, 'base64').toString('utf8');
+          if (Buffer.from(saved, 'utf8').toString('base64') !== body.content) throw new Error('Invalid base64');
+        } catch {
+          this.lastFailure = 'Invalid request.';
+          await fulfill({ status: 422, json: { message: this.lastFailure, errors: [] } });
+          return;
+        }
+        this.files.set(path, saved);
+        this.commits.push({ path, message: body.message, content: saved });
+        if (this.loseSaveReply) {
+          this.loseSaveReply = false;
+          await route.abort('failed');
+          return;
+        }
+        const newSha = sha1('blob', Buffer.from(saved, 'utf8'));
+        await fulfill({ json: { content: { name: path.slice(path.lastIndexOf('/') + 1), path, sha: newSha, size: Buffer.byteLength(saved, 'utf8'), type: 'file' }, commit: { sha: sha1('commit', `${newSha}${body.message}`), message: body.message } } });
+        return;
+      }
     }
     const blobPrefix = `${prefix}/git/blobs/`;
     if (url.pathname.startsWith(blobPrefix)) {
