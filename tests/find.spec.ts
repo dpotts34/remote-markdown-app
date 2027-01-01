@@ -123,7 +123,7 @@ test('a note opened as the initial route falls back to its parent folder on Back
 });
 
 test('hidden files and folders are opt-in, remembered, and hidden text files open as plain text', async ({ page }) => {
-  const github = new StandInGitHub({ files: new Map([
+  const github = new StandInGitHub({ files: new Map<string, string | Uint8Array>([
     ['.hidden/Secret.md', '# Hidden note'],
     ['.hidden/config.json', '{"visible": true}'],
     ['.hidden/image.png', '\u0000\u00ff'],
@@ -133,6 +133,7 @@ test('hidden files and folders are opt-in, remembered, and hidden text files ope
     ['Canvas.canvas', '{"nodes": []}'],
     ['Bom.txt', '\uFEFFdisplayed'],
     ['Corrupt.txt', `before${String.fromCharCode(0)}after`],
+    ['InvalidUtf8.txt', new Uint8Array([0x66, 0x80])],
   ]) });
   await connected(page, github);
   await expect(page.getByRole('link', { name: '.hidden', exact: true })).toHaveCount(0);
@@ -153,6 +154,9 @@ test('hidden files and folders are opt-in, remembered, and hidden text files ope
   await expect(page.getByText('displayed', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Back' }).click();
   await page.getByRole('link', { name: 'Corrupt.txt' }).click();
+  await expect(page.getByRole('alert')).toHaveText("This file can't be shown as text.");
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('link', { name: 'InvalidUtf8.txt' }).click();
   await expect(page.getByRole('alert')).toHaveText("This file can't be shown as text.");
   await page.getByRole('button', { name: 'Back' }).click();
   await page.getByRole('searchbox', { name: 'Find a note' }).fill('secret');

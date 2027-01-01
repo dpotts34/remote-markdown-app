@@ -22,9 +22,15 @@ function sha1(type: 'blob' | 'tree' | 'commit', body: Buffer | string): string {
   return createHash('sha1').update(`${type} ${content.byteLength}\0`).update(content).digest('hex');
 }
 
+type BlobContent = string | Uint8Array;
+
+function blobBytes(content: BlobContent): Buffer {
+  return typeof content === 'string' ? Buffer.from(content, 'utf8') : Buffer.from(content);
+}
+
 interface Node {
   dirs: Map<string, Node>;
-  blobs: Map<string, { path: string; content: string; sha: string }>;
+  blobs: Map<string, { path: string; content: BlobContent; sha: string }>;
   sha?: string;
 }
 
@@ -32,7 +38,7 @@ function makeNode(): Node {
   return { dirs: new Map(), blobs: new Map() };
 }
 
-function treeFor(notes: Map<string, string>): { root: Node; entries: Array<Record<string, unknown>>; commitSha: string } {
+function treeFor(notes: Map<string, BlobContent>): { root: Node; entries: Array<Record<string, unknown>>; commitSha: string } {
   const root = makeNode();
   for (const [path, content] of notes) {
     const parts = path.split('/');
@@ -46,7 +52,7 @@ function treeFor(notes: Map<string, string>): { root: Node; entries: Array<Recor
       node = child;
     }
     const name = parts.at(-1)!;
-    node.blobs.set(name, { path, content, sha: sha1('blob', Buffer.from(content, 'utf8')) });
+    node.blobs.set(name, { path, content, sha: sha1('blob', blobBytes(content)) });
   }
 
   const flattened: Array<Record<string, unknown>> = [];
@@ -58,7 +64,7 @@ function treeFor(notes: Map<string, string>): { root: Node; entries: Array<Recor
     }
     for (const [name, blob] of node.blobs) {
       objects.push({ name, mode: '100644', sha: blob.sha, isDir: false });
-      flattened.push({ path: blob.path, type: 'blob', mode: '100644', sha: blob.sha, size: Buffer.byteLength(blob.content, 'utf8') });
+      flattened.push({ path: blob.path, type: 'blob', mode: '100644', sha: blob.sha, size: blobBytes(blob.content).byteLength });
     }
     objects.sort((left, right) => {
       const a = left.isDir ? `${left.name}/` : left.name;
@@ -83,14 +89,14 @@ function treeFor(notes: Map<string, string>): { root: Node; entries: Array<Recor
 interface Options {
   repo?: string;
   token?: string;
-  files?: Map<string, string>;
+  files?: Map<string, BlobContent>;
   truncated?: boolean;
 }
 
 export class StandInGitHub {
   readonly repo: string;
   readonly token: string;
-  readonly files: Map<string, string>;
+  readonly files: Map<string, BlobContent>;
   lastFailure = '';
   readonly requests: Array<{ method: string; path: string; headers: Record<string, string> }> = [];
   private offline = false;
@@ -197,9 +203,9 @@ export class StandInGitHub {
     if (url.pathname.startsWith(blobPrefix)) {
       const sha = url.pathname.slice(blobPrefix.length);
       for (const content of this.files.values()) {
-        const blobSha = sha1('blob', Buffer.from(content, 'utf8'));
+        const bytes = blobBytes(content);
+        const blobSha = sha1('blob', bytes);
         if (blobSha === sha) {
-          const bytes = Buffer.from(content, 'utf8');
           const delay = this.nextBlobDelay;
           this.nextBlobDelay = 0;
           if (delay > 0) await new Promise<void>(resolve => setTimeout(resolve, delay));
