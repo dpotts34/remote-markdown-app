@@ -57,6 +57,9 @@ test('base text is stored once and draft storage keys include the repository', a
   const draftKey = keys.find(key => !key.endsWith(':base'))!;
   const baseKey = keys.find(key => key.endsWith(':base'))!;
   const base = await page.evaluate(key => localStorage.getItem(key), baseKey);
+  const baseRecord = JSON.parse(base ?? 'null') as { sha?: string } | null;
+  const draftRecord = JSON.parse(await page.evaluate(key => localStorage.getItem(key), draftKey) ?? 'null') as { sha?: string };
+  expect(baseRecord?.sha).toBe(draftRecord.sha);
   await editor.fill('a later draft update');
   expect(await page.evaluate(key => localStorage.getItem(key), baseKey)).toBe(base);
   expect(await page.evaluate(key => localStorage.getItem(key), draftKey)).not.toContain('baseText');
@@ -185,12 +188,113 @@ test('typing during a save survives and a fast second tap does not create anothe
   await expect(saveButton).toBeDisabled();
   await editor.fill('typed while saving');
   await firstSave;
-  await expect(page.getByRole('status')).toContainText(/newer edits are still a draft/i);
+  await expect(page.locator('.note-panel p[role="status"]').last()).toContainText(/newer edits are still a draft/i);
   await expect(editor).toHaveValue('typed while saving');
   expect(github.commits).toHaveLength(1);
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('typed while saving')).toBeVisible();
   expect(github.commits).toHaveLength(2);
+});
+
+test('typing during lost-save verification is preserved through reload', async ({ page }) => {
+  const github = new StandInGitHub();
+  await openNote(page, github);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  const editor = page.getByLabel('Note text');
+  const sentText = 'first accepted version';
+  await editor.fill(sentText);
+  github.loseNextSaveReply();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('status')).toContainText(/could not save/i);
+  expect(github.commits).toHaveLength(1);
+  expect(github.files.get('Folder/Read me.md')).toBe(sentText);
+  const sentHash = await page.evaluate(() => {
+    const key = Object.keys(localStorage).find(item => item.startsWith('remote-markdown-draft:') && !item.endsWith(':base'));
+    return key ? (JSON.parse(localStorage.getItem(key) ?? 'null') as { lastSentHash?: string } | null)?.lastSentHash : undefined;
+  });
+  expect(sentHash).toBeTruthy();
+  const remoteHash = await page.evaluate(async text => {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  }, github.files.get('Folder/Read me.md'));
+  expect(sentHash).toBe(remoteHash);
+
+  github.delayNextFileRead(3_000);
+  const pendingRead = page.waitForRequest(request => request.method() === 'GET' && request.url().includes('/contents/'));
+  const retryButton = page.getByRole('button', { name: 'Save' });
+  const retry = retryButton.click();
+  await pendingRead;
+  await expect(page.getByRole('status')).toHaveText('Saving…');
+  const newerText = 'typed while GitHub verifies the previous save';
+  await editor.fill(newerText);
+  await retry;
+  await expect(page.locator('.note-panel p[role="status"]').last()).toContainText('Saved.');
+  expect(github.commits.map(commit => commit.content)).toEqual([sentText, newerText]);
+  expect(github.files.get('Folder/Read me.md')).toBe(newerText);
+  if (!await editor.isVisible()) await page.getByRole('button', { name: 'Edit' }).click();
+  await expect(editor).toHaveValue(newerText);
+  await page.reload();
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await expect(page.getByLabel('Note text')).toHaveValue(newerText);
+});
+
+test('returning to a note during its save waits for the new SHA before another edit', async ({ page }) => {
+  const github = new StandInGitHub();
+  await openNote(page, github);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Note text').fill('first version');
+  github.delayNextSave(700);
+  const putStarted = page.waitForRequest(request => request.method() === 'PUT');
+  const firstSave = page.getByRole('button', { name: 'Save' }).click();
+  await putStarted;
+  await page.evaluate(() => { location.hash = '#/note/Folder/Nested/Child.md'; });
+  await expect(page.locator('.note-header h1')).toHaveText('Child.md');
+  await page.evaluate(() => { location.hash = '#/note/Folder/Read%20me.md'; });
+  await expect(page.getByRole('button', { name: 'Edit' })).toBeVisible({ timeout: 5_000 });
+  await firstSave;
+
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Note text').fill('second version');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('second version')).toBeVisible();
+  await expect(page.getByText(/changed on GitHub/i)).toHaveCount(0);
+  expect(github.commits.map(commit => commit.content)).toEqual(['first version', 'second version']);
+});
+
+test('a missing or mismatched draft base stays visible and can never save cleanly', async ({ page }) => {
+  const github = new StandInGitHub();
+  await openNote(page, github);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  const editor = page.getByLabel('Note text');
+  await editor.fill('a draft that must be preserved');
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) if (key.endsWith(':base')) localStorage.removeItem(key);
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await expect(page.getByLabel('Note text')).toHaveValue('a draft that must be preserved');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.note-panel p[role="status"]').last()).toContainText(/changed on GitHub/i);
+  expect(github.commits).toHaveLength(0);
+});
+
+test('a mismatched base SHA keeps the draft visible and blocks saving', async ({ page }) => {
+  const github = new StandInGitHub();
+  await openNote(page, github);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  const editor = page.getByLabel('Note text');
+  await editor.fill('a preserved edit');
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find(item => item.startsWith('remote-markdown-draft:') && item.endsWith(':base'))!;
+    const base = JSON.parse(localStorage.getItem(key) ?? 'null') as { sha: string; text: string };
+    localStorage.setItem(key, JSON.stringify({ ...base, sha: 'different-blob-sha' }));
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await expect(page.getByLabel('Note text')).toHaveValue('a preserved edit');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.note-panel p[role="status"]').last()).toContainText(/changed on GitHub/i);
+  expect(github.commits).toHaveLength(0);
 });
 
 test('plain text files are editable', async ({ page }) => {
@@ -241,7 +345,7 @@ test('a newer draft survives leaving the screen while its save is in flight', as
   await page.getByRole('button', { name: 'Save' }).click();
   await editor.fill('newer version while saving');
   await page.evaluate(() => { location.hash = '#/note/Folder/Nested/Child.md'; });
-  await expect(page.locator('.note-header h1')).toHaveText('Child');
+  await expect(page.locator('.note-header h1')).toHaveText('Child.md');
   await saveResponse;
   await page.evaluate(() => { location.hash = '#/note/Folder/Read%20me.md'; });
   await expect(page.locator('.draft-indicator')).toBeVisible();
@@ -277,7 +381,7 @@ test('undoing line-ending-normalized edits makes no commit', async ({ page }) =>
   await editor.fill('temporary change');
   await editor.fill(`first${String.fromCharCode(10)}second${String.fromCharCode(10)}`);
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('status')).toHaveText('No changes to save.');
+  await expect(page.locator('.note-panel p[role="status"]').last()).toHaveText('No changes to save.');
   expect(github.commits).toHaveLength(0);
 });
 

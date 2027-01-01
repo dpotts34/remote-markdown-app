@@ -3,6 +3,7 @@ export interface NoteDraft {
   path: string;
   text: string;
   baseText: string;
+  baseSha: string | null;
   sha: string;
   lastSentHash?: string;
 }
@@ -13,11 +14,11 @@ function key(repo: string, path: string): string {
   return `remote-markdown-draft:${encodeURIComponent(repo)}:${encodeURIComponent(path)}`;
 }
 
-function readStored(repo: string, path: string): Omit<NoteDraft, 'baseText'> | null {
+function readStored(repo: string, path: string): Omit<NoteDraft, 'baseText' | 'baseSha'> | null {
   try {
     const value = localStorage.getItem(key(repo, path));
     if (!value) return null;
-    const draft = JSON.parse(value) as Omit<NoteDraft, 'baseText'>;
+    const draft = JSON.parse(value) as Omit<NoteDraft, 'baseText' | 'baseSha'>;
     return draft.repo === repo && draft.path === path && typeof draft.text === 'string' && typeof draft.sha === 'string'
       ? draft
       : null;
@@ -32,10 +33,15 @@ export function readDraft(repo: string, path: string): NoteDraft | null {
   const stored = readStored(repo, path);
   if (!stored) return null;
   try {
-    const baseText = localStorage.getItem(`${key(repo, path)}:base`);
-    return baseText === null ? null : { ...stored, baseText };
+    const value = localStorage.getItem(`${key(repo, path)}:base`);
+    if (value === null) return { ...stored, baseText: '', baseSha: null };
+    const base = JSON.parse(value) as { sha?: unknown; text?: unknown };
+    if (typeof base.text !== 'string' || typeof base.sha !== 'string') {
+      return { ...stored, baseText: '', baseSha: null };
+    }
+    return { ...stored, baseText: base.text, baseSha: base.sha };
   } catch {
-    return null;
+    return { ...stored, baseText: '', baseSha: null };
   }
 }
 
@@ -44,13 +50,23 @@ export function writeDraft(draft: NoteDraft): boolean {
   memoryDrafts.set(draftKey, draft);
   try {
     const previous = readStored(draft.repo, draft.path);
-    if (!previous || previous.sha !== draft.sha) localStorage.setItem(`${draftKey}:base`, draft.baseText);
-    const { baseText: _baseText, ...stored } = draft;
+    if ((!previous || previous.sha !== draft.sha) && draft.baseSha === draft.sha) {
+      localStorage.setItem(`${draftKey}:base`, JSON.stringify({ sha: draft.sha, text: draft.baseText }));
+    }
+    const { baseText: _baseText, baseSha: _baseSha, ...stored } = draft;
     localStorage.setItem(draftKey, JSON.stringify(stored));
     return true;
   } catch {
     return false;
   }
+}
+
+export function updateDraft(repo: string, path: string, changes: Partial<Pick<NoteDraft, 'baseText' | 'baseSha' | 'sha' | 'lastSentHash'>>): NoteDraft | null {
+  const latest = readDraft(repo, path);
+  if (!latest) return null;
+  const updated = { ...latest, ...changes };
+  writeDraft(updated);
+  return updated;
 }
 
 export function removeDraft(repo: string, path: string): boolean {

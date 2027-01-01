@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { getBlob, GitHubError } from '../github/api';
 import type { NoteFile } from '../files/file-list';
 import { readDraft, removeDraft, writeDraft, type NoteDraft } from '../edit/drafts';
-import { saveDraft } from '../edit/save';
+import { saveDraft, waitForRunningSave } from '../edit/save';
 import { renderMarkdown } from '../markdown/render';
 import { NotTextError } from '../files/text-content';
 import type { SavedSettings } from '../session/settings';
@@ -28,7 +28,9 @@ export function NoteScreen({ settings, files, path, onBack, onSaved }: Props) {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [storageError, setStorageError] = useState(false);
-  const title = path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');
+  const latestFiles = useRef(files);
+  latestFiles.current = files;
+  const title = path.slice(path.lastIndexOf('/') + 1).replace(/\\.md$/i, '');
   useEffect(() => {
     const viewport = window.visualViewport;
     const updateHeight = () => document.documentElement.style.setProperty('--visible-height', `${viewport?.height ?? window.innerHeight}px`);
@@ -48,8 +50,10 @@ export function NoteScreen({ settings, files, path, onBack, onSaved }: Props) {
     setState({ path, status: 'loading' });
     const [owner, repo] = settings.repo.split('/');
     async function openNote() {
+      await waitForRunningSave(settings.repo, path);
+      if (!active) return;
       const draft = readDraft(settings.repo, path);
-      const file = files.find(item => item.type === 'blob' && item.path === path);
+      const file = latestFiles.current.find(item => item.type === 'blob' && item.path === path);
       if (!file) {
         if (active && draft) setState({ path, status: 'ready', text: draft.baseText, sha: draft.sha, draft, message: 'This note is unavailable from GitHub. Your draft is safe on this device.' });
         else if (active) setState({ path, status: 'missing' });
@@ -79,7 +83,7 @@ export function NoteScreen({ settings, files, path, onBack, onSaved }: Props) {
     const latest = readDraft(settings.repo, path);
     const draft: NoteDraft = latest
       ? { ...latest, text }
-      : { repo: settings.repo, path, text, baseText: state.text, sha: state.sha };
+      : { repo: settings.repo, path, text, baseText: state.text, baseSha: state.sha, sha: state.sha };
     const stored = writeDraft(draft);
     setStorageError(!stored);
     setState({ ...state, draft });
@@ -87,43 +91,32 @@ export function NoteScreen({ settings, files, path, onBack, onSaved }: Props) {
 
   async function save() {
     if (state.status !== 'ready' || saving) return;
-    const draft = state.draft ?? { repo: settings.repo, path, text: plainText(state.text), baseText: state.text, sha: state.sha };
+    const draft = readDraft(settings.repo, path) ?? state.draft ?? { repo: settings.repo, path, text: plainText(state.text), baseText: state.text, baseSha: state.sha, sha: state.sha };
     setSaving(true);
     setMessage('Saving…');
     let result;
     try {
-      result = await saveDraft(draft, settings.token);
+      result = await saveDraft(draft, settings.token, onSaved);
     } catch {
       setMessage('Could not prepare this save. Your draft is safe.');
       setSaving(false);
       return;
     }
     if (result.type === 'saved') {
-      onSaved(path, result.sha);
       const latest = readDraft(settings.repo, path);
-      if (latest && latest.text !== result.sentText) {
-        const rebased = { ...latest, baseText: result.text, sha: result.sha, lastSentHash: undefined };
-        setStorageError(!writeDraft(rebased));
-        setState(current => current.path === path && current.status === 'ready'
-          ? { ...current, text: result.text, sha: result.sha, draft: rebased, message: 'Saved. Newer edits are still a draft.' }
-          : current);
-      } else {
-        const removed = removeDraft(settings.repo, path);
-        setStorageError(!removed);
-        setState(current => current.path === path && current.status === 'ready'
-          ? { ...current, text: result.text, sha: result.sha, draft: removed ? null : latest, message: removed ? 'Saved.' : 'Saved, but browser storage could not remove the old draft.' }
-          : current);
-        if (removed) setEditing(false);
-      }
-      setMessage('');
-    } else if (result.type === 'unchanged') {
-      const removed = removeDraft(settings.repo, path);
-      setStorageError(!removed);
+      const newerDraft = latest && latest.text !== result.sentText;
       setState(current => current.path === path && current.status === 'ready'
-        ? { ...current, draft: removed ? null : current.draft, message: removed ? '' : 'No changes; browser storage could not remove the old draft.' }
+        ? { ...current, text: result.text, sha: result.sha, draft: latest, message: newerDraft ? 'Saved. Newer edits are still a draft.' : 'Saved.' }
         : current);
-      if (removed) setEditing(false);
-      setMessage(removed ? 'No changes to save.' : 'No changes to save.');
+      setMessage(newerDraft ? 'Saved. Newer edits are still a draft.' : '');
+      if (!newerDraft) setEditing(false);
+    } else if (result.type === 'unchanged') {
+      const latest = readDraft(settings.repo, path);
+      setState(current => current.path === path && current.status === 'ready'
+        ? { ...current, draft: latest, message: 'No changes to save.' }
+        : current);
+      setEditing(false);
+      setMessage('No changes to save.');
     } else if (result.type === 'conflict') setMessage('This note changed on GitHub since your draft began. Your draft is safe; combining changes is not available here yet.');
     else if (result.type === 'deleted') setMessage('This note was deleted on GitHub. Your draft is safe on this device.');
     else if (result.type === 'permission') setMessage('GitHub refused this save. Check that your token has Contents write access. Your draft is safe.');

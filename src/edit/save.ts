@@ -1,5 +1,5 @@
 import { getFile, GitHubError, putFile } from '../github/api';
-import { hashText, restoreLineEndings, writeDraft, type NoteDraft } from './drafts';
+import { hashText, readDraft, removeDraft, restoreLineEndings, updateDraft, type NoteDraft } from './drafts';
 
 export type SaveResult =
   | { type: 'unchanged' }
@@ -10,19 +10,65 @@ export type SaveResult =
   | { type: 'rejected' }
   | { type: 'failed' };
 
-export async function saveDraft(draft: NoteDraft, token: string): Promise<SaveResult> {
+export type UpdateFileSha = (path: string, sha: string) => void;
+
+const runningSaves = new Map<string, Promise<SaveResult>>();
+
+function saveKey(repo: string, path: string): string {
+  return `${encodeURIComponent(repo)}:${encodeURIComponent(path)}`;
+}
+
+export async function waitForRunningSave(repo: string, path: string): Promise<void> {
+  await runningSaves.get(saveKey(repo, path))?.then(() => undefined, () => undefined);
+}
+
+export function saveDraft(draft: NoteDraft, token: string, updateFileSha: UpdateFileSha): Promise<SaveResult> {
+  const id = saveKey(draft.repo, draft.path);
+  const running = runningSaves.get(id);
+  if (running) return running;
+  const result = performSave(draft, token, updateFileSha);
+  runningSaves.set(id, result);
+  void result.then(() => {
+    if (runningSaves.get(id) === result) runningSaves.delete(id);
+  }, () => {
+    if (runningSaves.get(id) === result) runningSaves.delete(id);
+  });
+  return result;
+}
+
+function saved(draft: NoteDraft, text: string, sha: string, sentText: string, updateFileSha: UpdateFileSha): SaveResult {
+  updateFileSha(draft.path, sha);
+  const latest = readDraft(draft.repo, draft.path);
+  if (latest?.text === sentText) {
+    removeDraft(draft.repo, draft.path);
+  } else if (latest) {
+    updateDraft(draft.repo, draft.path, { baseText: text, baseSha: sha, sha, lastSentHash: undefined });
+  }
+  return { type: 'saved', text, sha, sentText };
+}
+
+async function performSave(draft: NoteDraft, token: string, updateFileSha: UpdateFileSha): Promise<SaveResult> {
+  if (draft.baseSha !== draft.sha) return { type: 'conflict' };
   let working = draft;
   let serialized = restoreLineEndings(working.baseText, working.text);
-  if (serialized === working.baseText) return { type: 'unchanged' };
+  if (serialized === working.baseText) {
+    removeDraft(working.repo, working.path);
+    return { type: 'unchanged' };
+  }
   const [owner, repo] = working.repo.split('/');
   if (working.lastSentHash) {
     try {
       const current = await getFile(owner, repo, working.path, token);
       if (await hashText(current.text) === working.lastSentHash) {
-        working = { ...working, baseText: current.text, sha: current.sha, lastSentHash: undefined };
-        writeDraft(working);
+        const latest = updateDraft(working.repo, working.path, {
+          baseText: current.text,
+          baseSha: current.sha,
+          sha: current.sha,
+          lastSentHash: undefined,
+        });
+        working = { ...working, text: latest?.text ?? working.text, baseText: current.text, baseSha: current.sha, sha: current.sha, lastSentHash: undefined };
         serialized = restoreLineEndings(working.baseText, working.text);
-        if (serialized === working.baseText) return { type: 'saved', text: current.text, sha: current.sha, sentText: working.text };
+        if (serialized === current.text) return saved(working, current.text, current.sha, working.text, updateFileSha);
       }
     } catch (error) {
       if (error instanceof GitHubError && error.status === 404) return { type: 'deleted' };
@@ -31,21 +77,26 @@ export async function saveDraft(draft: NoteDraft, token: string): Promise<SaveRe
     }
   }
   const sentHash = await hashText(serialized);
+  updateDraft(working.repo, working.path, { lastSentHash: sentHash });
   working = { ...working, lastSentHash: sentHash };
-  writeDraft(working);
   try {
     const response = await putFile(owner, repo, working.path, token, working.sha, serialized);
-    return { type: 'saved', text: serialized, sha: response.content.sha, sentText: working.text };
+    return saved(working, serialized, response.content.sha, working.text, updateFileSha);
   } catch (error) {
     if (error instanceof GitHubError && error.status === 403) return { type: 'permission' };
     if (!(error instanceof GitHubError) || ![404, 409, 422].includes(error.status)) return { type: 'failed' };
     try {
       const current = await getFile(owner, repo, working.path, token);
-      if (current.text === serialized) return { type: 'saved', text: current.text, sha: current.sha, sentText: working.text };
+      if (current.text === serialized) return saved(working, current.text, current.sha, working.text, updateFileSha);
       if (error.status === 409 && working.lastSentHash && await hashText(current.text) === working.lastSentHash) {
-        working = { ...working, baseText: current.text, sha: current.sha, lastSentHash: undefined };
-        writeDraft(working);
-        return saveDraft(working, token);
+        const latest = updateDraft(working.repo, working.path, {
+          baseText: current.text,
+          baseSha: current.sha,
+          sha: current.sha,
+          lastSentHash: undefined,
+        });
+        const rebased = { ...working, text: latest?.text ?? working.text, baseText: current.text, baseSha: current.sha, sha: current.sha, lastSentHash: undefined };
+        return performSave(rebased, token, updateFileSha);
       }
       if (current.sha !== working.sha) return { type: 'conflict' };
       if (error.status === 422) return { type: 'rejected' };

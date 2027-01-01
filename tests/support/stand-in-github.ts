@@ -107,6 +107,7 @@ export class StandInGitHub {
   private offline = false;
   private nextBlobDelay = 0;
   private nextSaveDelay = 0;
+  private nextFileReadDelay = 0;
   private loseSaveReply = false;
   private writesDenied = false;
   private rejectNextSaveValue = false;
@@ -137,6 +138,10 @@ export class StandInGitHub {
 
   delayNextSave(milliseconds: number): void {
     this.nextSaveDelay = milliseconds;
+  }
+
+  delayNextFileRead(milliseconds: number): void {
+    this.nextFileReadDelay = milliseconds;
   }
 
   loseNextSaveReply(): void {
@@ -243,6 +248,9 @@ export class StandInGitHub {
           await fulfill({ status: 404, json: { message: this.lastFailure } });
           return;
         }
+        const delay = this.nextFileReadDelay;
+        this.nextFileReadDelay = 0;
+        if (delay > 0) await new Promise<void>(resolve => setTimeout(resolve, delay));
         const bytes = bytesFor(path, content, this.invalidUtf8Paths);
         await fulfill({ json: { name: path.slice(path.lastIndexOf('/') + 1), path, sha: sha1('blob', bytes), size: bytes.byteLength, content: base64Lines(bytes), encoding: 'base64', type: 'file' } });
         return;
