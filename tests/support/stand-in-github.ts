@@ -22,9 +22,19 @@ function sha1(type: 'blob' | 'tree' | 'commit', body: Buffer | string): string {
   return createHash('sha1').update(`${type} ${content.byteLength}\0`).update(content).digest('hex');
 }
 
+type BlobContent = string | Uint8Array;
+
+function blobBytes(content: BlobContent): Buffer {
+  return typeof content === 'string' ? Buffer.from(content, 'utf8') : Buffer.from(content);
+}
+function base64Lines(bytes: Buffer): string {
+  const encoded = bytes.toString('base64');
+  return encoded.match(/.{1,60}/g)?.join(String.fromCharCode(10)) ?? '';
+}
+
 interface Node {
   dirs: Map<string, Node>;
-  blobs: Map<string, { path: string; content: Buffer; sha: string }>;
+  blobs: Map<string, { path: string; content: BlobContent; sha: string }>;
   sha?: string;
 }
 
@@ -32,16 +42,7 @@ function makeNode(): Node {
   return { dirs: new Map(), blobs: new Map() };
 }
 
-function bytesFor(path: string, content: string, invalidUtf8Paths: Set<string>): Buffer {
-  return invalidUtf8Paths.has(path) ? Buffer.from([0xff, 0xfe, 0x80]) : Buffer.from(content, 'utf8');
-}
-
-function base64Lines(bytes: Buffer): string {
-  const encoded = bytes.toString('base64');
-  return encoded.match(/.{1,60}/g)?.join(String.fromCharCode(10)) ?? '';
-}
-
-function treeFor(notes: Map<string, string>, invalidUtf8Paths: Set<string>): { root: Node; entries: Array<Record<string, unknown>>; commitSha: string } {
+function treeFor(notes: Map<string, BlobContent>): { root: Node; entries: Array<Record<string, unknown>>; commitSha: string } {
   const root = makeNode();
   for (const [path, content] of notes) {
     const parts = path.split('/');
@@ -55,8 +56,7 @@ function treeFor(notes: Map<string, string>, invalidUtf8Paths: Set<string>): { r
       node = child;
     }
     const name = parts.at(-1)!;
-    const bytes = bytesFor(path, content, invalidUtf8Paths);
-    node.blobs.set(name, { path, content: bytes, sha: sha1('blob', bytes) });
+    node.blobs.set(name, { path, content, sha: sha1('blob', blobBytes(content)) });
   }
 
   const flattened: Array<Record<string, unknown>> = [];
@@ -68,7 +68,7 @@ function treeFor(notes: Map<string, string>, invalidUtf8Paths: Set<string>): { r
     }
     for (const [name, blob] of node.blobs) {
       objects.push({ name, mode: '100644', sha: blob.sha, isDir: false });
-      flattened.push({ path: blob.path, type: 'blob', mode: '100644', sha: blob.sha, size: blob.content.byteLength });
+      flattened.push({ path: blob.path, type: 'blob', mode: '100644', sha: blob.sha, size: blobBytes(blob.content).byteLength });
     }
     objects.sort((left, right) => {
       const a = left.isDir ? `${left.name}/` : left.name;
@@ -93,14 +93,14 @@ function treeFor(notes: Map<string, string>, invalidUtf8Paths: Set<string>): { r
 interface Options {
   repo?: string;
   token?: string;
-  files?: Map<string, string>;
-  invalidUtf8Paths?: string[];
+  files?: Map<string, BlobContent>;
+  truncated?: boolean;
 }
 
 export class StandInGitHub {
   readonly repo: string;
   readonly token: string;
-  readonly files: Map<string, string>;
+  readonly files: Map<string, BlobContent>;
   lastFailure = '';
   readonly requests: Array<{ method: string; path: string; headers: Record<string, string> }> = [];
   readonly commits: Array<{ path: string; message: string; content: string }> = [];
@@ -111,13 +111,13 @@ export class StandInGitHub {
   private loseSaveReply = false;
   private writesDenied = false;
   private rejectNextSaveValue = false;
-  private readonly invalidUtf8Paths: Set<string>;
+  private readonly truncated: boolean;
 
   constructor(options: Options = {}) {
     this.repo = options.repo ?? DEFAULT_REPO;
     this.token = options.token ?? FIXTURE_TOKEN;
     this.files = new Map(options.files ?? DEFAULT_NOTES);
-    this.invalidUtf8Paths = new Set(options.invalidUtf8Paths);
+    this.truncated = options.truncated ?? false;
   }
 
   goOffline(): void {
@@ -225,13 +225,13 @@ export class StandInGitHub {
       return;
     }
 
-    const tree = treeFor(this.files, this.invalidUtf8Paths);
+    const tree = treeFor(this.files);
     if (url.pathname === prefix && route.request().method() === 'GET') {
       await fulfill({ json: { id: 1, full_name: this.repo, default_branch: 'main', private: true } });
       return;
     }
     if (url.pathname === `${prefix}/git/trees/main` && url.searchParams.get('recursive') === '1') {
-      await fulfill({ json: { sha: tree.root.sha, truncated: false, tree: tree.entries } });
+      await fulfill({ json: { sha: tree.root.sha, truncated: this.truncated, tree: tree.entries } });
       return;
     }
     if (url.pathname === `${prefix}/git/ref/heads/main`) {
@@ -251,7 +251,7 @@ export class StandInGitHub {
         const delay = this.nextFileReadDelay;
         this.nextFileReadDelay = 0;
         if (delay > 0) await new Promise<void>(resolve => setTimeout(resolve, delay));
-        const bytes = bytesFor(path, content, this.invalidUtf8Paths);
+        const bytes = blobBytes(content);
         await fulfill({ json: { name: path.slice(path.lastIndexOf('/') + 1), path, sha: sha1('blob', bytes), size: bytes.byteLength, content: base64Lines(bytes), encoding: 'base64', type: 'file' } });
         return;
       }
@@ -288,7 +288,7 @@ export class StandInGitHub {
         const delay = this.nextSaveDelay;
         this.nextSaveDelay = 0;
         if (delay > 0) await new Promise<void>(resolve => setTimeout(resolve, delay));
-        const currentSha = sha1('blob', Buffer.from(content, 'utf8'));
+        const currentSha = sha1('blob', blobBytes(content));
         if (body.sha !== currentSha) {
           this.lastFailure = 'sha does not match';
           await fulfill({ status: 409, json: { message: this.lastFailure } });
@@ -318,8 +318,8 @@ export class StandInGitHub {
     const blobPrefix = `${prefix}/git/blobs/`;
     if (url.pathname.startsWith(blobPrefix)) {
       const sha = url.pathname.slice(blobPrefix.length);
-      for (const [path, content] of this.files) {
-        const bytes = bytesFor(path, content, this.invalidUtf8Paths);
+      for (const content of this.files.values()) {
+        const bytes = blobBytes(content);
         const blobSha = sha1('blob', bytes);
         if (blobSha === sha) {
           const delay = this.nextBlobDelay;

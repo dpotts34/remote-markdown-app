@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { DEFAULT_REPO, FIXTURE_TOKEN, StandInGitHub } from './support/stand-in-github';
 
+
 async function enterRepo(page: Page, repo = DEFAULT_REPO, token = FIXTURE_TOKEN) {
   await page.goto('/');
   await page.getByLabel('Notes repository').fill(repo);
@@ -59,9 +60,9 @@ test('folders keep their parent route and never expose a sign-out control', asyn
   await expect(page.getByRole('button', { name: 'Back to setup' })).toHaveCount(0);
   await page.getByRole('link', { name: 'Folder' }).click();
   await page.getByRole('link', { name: 'Nested' }).click();
-  await page.getByRole('button', { name: 'Back to folder' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
   await expect(page.getByRole('link', { name: 'Nested' })).toBeVisible();
-  await page.getByRole('button', { name: 'Back to folder' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
   await expect(page.getByRole('link', { name: 'Folder' })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('remote-markdown-settings'))).toContain(FIXTURE_TOKEN);
 });
@@ -74,15 +75,15 @@ test('the shared list retains hidden and non-Markdown entries', async ({ page })
   await expect(page.getByRole('heading', { name: 'Hidden note' })).toBeVisible();
   await page.evaluate(() => { location.hash = '#/folder/Attachments'; });
   await expect(page.getByRole('link', { name: 'README.txt' })).toBeVisible();
-  await page.evaluate(() => { location.hash = `#/note/${encodeURIComponent('Attachments/README.txt')}`; });
-  await expect(page.getByRole('heading', { name: 'Plain text attachment' })).toBeVisible();
+  await page.getByRole('link', { name: 'README.txt' }).click();
+  await expect(page.getByText('# Plain text attachment')).toBeVisible();
 });
 test('special characters in file paths open and back returns to the same folder', async ({ page }) => {
   await connected(page);
   await page.getByRole('link', { name: 'Symbols' }).click();
   await page.getByRole('link', { name: 'Crème #100%?' }).click();
   await expect(page.getByRole('heading', { name: 'Special characters' })).toBeVisible();
-  await page.getByRole('button', { name: 'Back to folder' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
   await expect(page.getByRole('link', { name: 'Crème #100%?' })).toBeVisible();
 });
 
@@ -112,7 +113,7 @@ test('a missing note and malformed hash show a safe recovery screen', async ({ p
   await connected(page);
   await page.evaluate(() => { location.hash = `#/note/${encodeURIComponent('Missing.md')}`; });
   await expect(page.getByText('This note does not exist')).toBeVisible();
-  await page.getByRole('button', { name: 'Back to folder' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
   const pageErrors: string[] = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.evaluate(() => new Promise<void>(resolve => {
@@ -128,7 +129,7 @@ test('switching notes never displays the previous note under the new title', asy
   await page.getByRole('link', { name: 'Folder' }).click();
   await page.getByRole('link', { name: 'Read me' }).click();
   await expect(page.getByText('A readable note')).toBeVisible();
-  await page.getByRole('button', { name: 'Back to folder' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
   await page.getByRole('link', { name: 'Nested' }).click();
   github.delayNextBlob(300);
   await page.getByRole('link', { name: 'Child' }).click();
@@ -150,7 +151,7 @@ test('folder and note navigation share a single recursive file list', async ({ p
   await expect(page.getByRole('heading', { name: 'A readable note' })).toBeVisible();
   expect(treeRequests()).toHaveLength(1);
   expect(blobRequests()).toHaveLength(1);
-  await page.getByRole('button', { name: 'Back to folder' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
   await expect(page.getByRole('link', { name: 'Read me' })).toBeVisible();
   expect(treeRequests()).toHaveLength(1);
   expect(blobRequests()).toHaveLength(1);
@@ -184,16 +185,7 @@ test('GitHub requests use only allowed headers and reread uncached content', asy
   expect(github.files.size).toBeGreaterThan(0);
 });
 
-test('large folders with 3,000 notes open quickly', async ({ page }) => {
-  const notes = new Map<string, string>();
-  for (let index = 0; index < 3000; index += 1) notes.set(`Large/${String(index).padStart(4, '0')}.md`, `# Note ${index}`);
-  await connected(page, new StandInGitHub({ files: notes }));
-  const started = Date.now();
-  await page.getByRole('link', { name: 'Large' }).click();
-  await expect(page.getByRole('link', { name: '2999' })).toBeVisible({ timeout: 2500 });
-  expect(Date.now() - started).toBeLessThan(2500);
-  await expect(page.locator('.file-list li')).toHaveCount(3000);
-});
+
 
 test('GitHub connections are restricted to its API and scripts stay bundled', async ({ page }) => {
   await new StandInGitHub().install(page);

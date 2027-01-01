@@ -25,7 +25,7 @@ test('a note can be edited, saved as one commit, and reopened without reloading 
   expect(github.commits).toHaveLength(1);
   expect(github.files.get('Folder/Read me.md')).toContain('A small saved change.');
   expect(github.requests.filter(request => request.path.endsWith('/git/trees/main'))).toHaveLength(1);
-  await page.getByRole('button', { name: 'Back to folder' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
   await page.getByRole('link', { name: 'Read me', exact: true }).click();
   await expect(page.locator('.markdown-body')).toContainText('A small saved change.');
 });
@@ -149,7 +149,7 @@ test('deleted files are distinguished from token permission failures', async ({ 
 });
 
 test('invalid UTF-8 is reported as not editable', async ({ page }) => {
-  const github = new StandInGitHub({ files: new Map([['invalid.txt', 'binary marker']]), invalidUtf8Paths: ['invalid.txt'] });
+  const github = new StandInGitHub({ files: new Map([['invalid.txt', new Uint8Array([0xff, 0xfe, 0x80])]]) });
   await github.install(page);
   await page.goto('/');
   await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
@@ -216,7 +216,7 @@ test('typing during lost-save verification is preserved through reload', async (
   const remoteHash = await page.evaluate(async text => {
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
     return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-  }, github.files.get('Folder/Read me.md'));
+  }, github.files.get('Folder/Read me.md') as string);
   expect(sentHash).toBe(remoteHash);
 
   github.delayNextFileRead(3_000);
@@ -228,7 +228,7 @@ test('typing during lost-save verification is preserved through reload', async (
   const newerText = 'typed while GitHub verifies the previous save';
   await editor.fill(newerText);
   await retry;
-  await expect(page.locator('.note-panel p[role="status"]').last()).toContainText('Saved.');
+  await expect(page.locator('.draft-indicator')).toContainText('Saved.');
   expect(github.commits.map(commit => commit.content)).toEqual([sentText, newerText]);
   expect(github.files.get('Folder/Read me.md')).toBe(newerText);
   if (!await editor.isVisible()) await page.getByRole('button', { name: 'Edit' }).click();
@@ -248,7 +248,7 @@ test('returning to a note during its save waits for the new SHA before another e
   const firstSave = page.getByRole('button', { name: 'Save' }).click();
   await putStarted;
   await page.evaluate(() => { location.hash = '#/note/Folder/Nested/Child.md'; });
-  await expect(page.locator('.note-header h1')).toHaveText('Child.md');
+  await expect(page.locator('.note-header h1')).toHaveText('Child');
   await page.evaluate(() => { location.hash = '#/note/Folder/Read%20me.md'; });
   await expect(page.getByRole('button', { name: 'Edit' })).toBeVisible({ timeout: 5_000 });
   await firstSave;
@@ -345,7 +345,7 @@ test('a newer draft survives leaving the screen while its save is in flight', as
   await page.getByRole('button', { name: 'Save' }).click();
   await editor.fill('newer version while saving');
   await page.evaluate(() => { location.hash = '#/note/Folder/Nested/Child.md'; });
-  await expect(page.locator('.note-header h1')).toHaveText('Child.md');
+  await expect(page.locator('.note-header h1')).toHaveText('Child');
   await saveResponse;
   await page.evaluate(() => { location.hash = '#/note/Folder/Read%20me.md'; });
   await expect(page.locator('.draft-indicator')).toBeVisible();
@@ -366,10 +366,10 @@ test('an offline or deleted note still opens its saved draft', async ({ page }) 
 
   github.goOnline();
   await page.reload();
-  await expect(page.getByRole('status')).toContainText(/draft/i);
+  await expect(page.locator('.draft-indicator')).toContainText(/draft/i);
   github.files.delete('Folder/Read me.md');
   await page.reload();
-  await expect(page.getByRole('status')).toContainText(/draft/i);
+  await expect(page.locator('.draft-indicator')).toContainText(/draft/i);
 });
 
 test('undoing line-ending-normalized edits makes no commit', async ({ page }) => {
@@ -403,7 +403,7 @@ test('a 10,000-line 660 KB edit completes within five seconds with uniform and m
   await openNote(page, github, 'large.md');
   for (const name of ['large.md', 'mixed-large.md']) {
     if (name === 'mixed-large.md') {
-      await page.getByRole('button', { name: 'Back to folder' }).click();
+      await page.getByRole('button', { name: 'Back' }).click();
       await page.getByRole('link', { name: name.slice(0, -3), exact: true }).click();
     }
     await page.getByRole('button', { name: 'Edit' }).click();
@@ -413,7 +413,7 @@ test('a 10,000-line 660 KB edit completes within five seconds with uniform and m
     await editor.type('changed');
     const started = Date.now();
     await page.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByRole('status')).toHaveText('Saved.', { timeout: 5_000 });
+    await expect(page.locator('.draft-indicator')).toHaveText('Saved.', { timeout: 5_000 });
     expect(Date.now() - started).toBeLessThan(5_000);
   }
 });
@@ -424,7 +424,7 @@ test('an empty note can be saved', async ({ page }) => {
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByLabel('Note text').fill('');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('status')).toHaveText('Saved.');
+  await expect(page.locator('.draft-indicator')).toHaveText('Saved.');
   expect(github.files.get('empty.md')).toBe('');
 });
 

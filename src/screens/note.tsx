@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { getBlob, GitHubError } from '../github/api';
-import type { NoteFile } from '../files/file-list';
+import { isTextFile, type NoteFile } from '../files/file-list';
 import { readDraft, removeDraft, writeDraft, type NoteDraft } from '../edit/drafts';
 import { saveDraft, waitForRunningSave } from '../edit/save';
-import { renderMarkdown } from '../markdown/render';
+import { diagramEnricher } from '../markdown/diagram-enricher';
+import { headingId } from '../markdown/heading-id';
+import { mathEnricher } from '../markdown/math-enricher';
+import { renderPlainText } from '../markdown/plain-text';
+import { renderMarkdownAsync } from '../markdown/render';
+import { finishScrollRestore, restoreScrollPosition } from '../routes/scroll';
 import { NotTextError } from '../files/text-content';
 import type { SavedSettings } from '../session/settings';
 
@@ -11,6 +16,7 @@ interface Props {
   settings: SavedSettings;
   files: NoteFile[];
   path: string;
+  heading?: string;
   onBack(): void;
   onSaved(path: string, sha: string): void;
 }
@@ -22,15 +28,27 @@ type State =
   | { path: string; status: 'unsupported' }
   | { path: string; status: 'error'; message: string };
 
-export function NoteScreen({ settings, files, path, onBack, onSaved }: Props) {
+interface RenderedContent {
+  path: string;
+  source: string;
+  content: string;
+}
+
+export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: Props) {
   const [state, setState] = useState<State>({ path, status: 'loading' });
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [storageError, setStorageError] = useState(false);
+  const [rendered, setRendered] = useState<RenderedContent | null>(null);
+  const article = useRef<HTMLElement>(null);
   const latestFiles = useRef(files);
+  const renderVersion = useRef(0);
   latestFiles.current = files;
-  const title = path.slice(path.lastIndexOf('/') + 1).replace(/\\.md$/i, '');
+  const title = path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');
+  const source = state.status === 'ready' ? (state.draft?.text ?? state.text) : '';
+  const displayText = source.startsWith('\uFEFF') ? source.slice(1) : source;
+
   useEffect(() => {
     const viewport = window.visualViewport;
     const updateHeight = () => document.documentElement.style.setProperty('--visible-height', `${viewport?.height ?? window.innerHeight}px`);
@@ -43,8 +61,6 @@ export function NoteScreen({ settings, files, path, onBack, onSaved }: Props) {
     };
   }, []);
 
-  const plainText = (text: string) => text.startsWith('\uFEFF') ? text.slice(1) : text;
-
   useEffect(() => {
     let active = true;
     setState({ path, status: 'loading' });
@@ -53,10 +69,10 @@ export function NoteScreen({ settings, files, path, onBack, onSaved }: Props) {
       await waitForRunningSave(settings.repo, path);
       if (!active) return;
       const draft = readDraft(settings.repo, path);
-      const file = latestFiles.current.find(item => item.type === 'blob' && item.path === path);
+      const file = latestFiles.current.find(item => item.type === 'blob' && item.path === path && isTextFile(item.path));
       if (!file) {
-        if (active && draft) setState({ path, status: 'ready', text: draft.baseText, sha: draft.sha, draft, message: 'This note is unavailable from GitHub. Your draft is safe on this device.' });
-        else if (active) setState({ path, status: 'missing' });
+        if (draft) setState({ path, status: 'ready', text: draft.baseText, sha: draft.sha, draft, message: 'This note is unavailable from GitHub. Your draft is safe on this device.' });
+        else setState({ path, status: 'missing' });
         return;
       }
       try {
@@ -78,6 +94,32 @@ export function NoteScreen({ settings, files, path, onBack, onSaved }: Props) {
     return () => { active = false; };
   }, [settings, path]);
 
+  useEffect(() => {
+    if (state.status !== 'ready' || editing) return;
+    const version = ++renderVersion.current;
+    let active = true;
+    const markdown = path.toLowerCase().endsWith('.md') || path.toLowerCase().endsWith('.markdown');
+    const content = markdown
+      ? renderMarkdownAsync(displayText, files, path, [mathEnricher, diagramEnricher])
+      : Promise.resolve(renderPlainText(displayText));
+    void content.then(html => {
+      if (active && version === renderVersion.current) setRendered({ path, source: displayText, content: html });
+    });
+    return () => {
+      active = false;
+      if (version === renderVersion.current) renderVersion.current += 1;
+    };
+  }, [editing, path, files, state.status, displayText]);
+
+  useEffect(() => {
+    if (state.status !== 'ready' || editing || rendered?.path !== path || rendered.source !== displayText) return;
+    if (!restoreScrollPosition() && heading) {
+      const id = heading.startsWith('^') ? heading.slice(1) : headingId(heading);
+      article.current?.querySelector<HTMLElement>(`#${CSS.escape(id)}`)?.scrollIntoView({ block: 'start' });
+    }
+    finishScrollRestore();
+  }, [state.status, editing, path, heading, rendered, displayText]);
+
   function persist(text: string) {
     if (state.status !== 'ready') return;
     const latest = readDraft(settings.repo, path);
@@ -91,7 +133,7 @@ export function NoteScreen({ settings, files, path, onBack, onSaved }: Props) {
 
   async function save() {
     if (state.status !== 'ready' || saving) return;
-    const draft = readDraft(settings.repo, path) ?? state.draft ?? { repo: settings.repo, path, text: plainText(state.text), baseText: state.text, baseSha: state.sha, sha: state.sha };
+    const draft = readDraft(settings.repo, path) ?? state.draft ?? { repo: settings.repo, path, text: displayText, baseText: state.text, baseSha: state.sha, sha: state.sha };
     setSaving(true);
     setMessage('Saving…');
     let result;
@@ -135,29 +177,33 @@ export function NoteScreen({ settings, files, path, onBack, onSaved }: Props) {
   }
 
   if (state.path !== path || state.status === 'loading') return <main class="panel loading-panel"><p>Opening note…</p></main>;
-  if (state.status === 'missing') return <main class="panel note-panel"><p role="alert" class="error">This note does not exist and has no saved draft.</p><button onClick={onBack}>Back to folder</button></main>;
-  if (state.status === 'unsupported') return <main class="panel note-panel"><p role="alert" class="error">This file can't be shown as text.</p><button onClick={onBack}>Back to folder</button></main>;
-  if (state.status === 'error') return <main class="panel note-panel"><p role="alert" class="error">{state.message}</p><button onClick={onBack}>Back to folder</button></main>;
-  const text = state.draft?.text ?? plainText(state.text);
+  if (state.status === 'missing') return <main class="panel note-panel"><p role="alert" class="error">This note does not exist and has no saved draft.</p><button onClick={onBack}>Back</button></main>;
+  if (state.status === 'unsupported') return <main class="panel note-panel"><p role="alert" class="error">This file can't be shown as text.</p><button onClick={onBack}>Back</button></main>;
+  if (state.status === 'error') return <main class="panel note-panel"><p role="alert" class="error">{state.message}</p><button onClick={onBack}>Back</button></main>;
+
   return <main class="panel note-panel">
     <header class="screen-header note-header">
-      <button class="back-button" onClick={onBack} aria-label="Back to folder">‹</button>
+      <button class="back-button" onClick={onBack} aria-label="Back">‹</button>
       <h1>{title}</h1>
     </header>
-    {(state.message || state.draft && !editing) && <p role="status" class="draft-indicator">{state.message || 'This note has an unsaved draft.'}</p>}
+    {!editing && (state.message || state.draft) && <p role="status" class="draft-indicator">{state.message || 'This note has an unsaved draft.'}</p>}
     {editing ? <>
       <label class="editor-label" for="note-text">Note text</label>
       <div class="edit-actions">
         <button onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
         {state.draft && <button class="secondary-button" onClick={discard} disabled={saving}>Discard draft</button>}
       </div>
-      <textarea id="note-text" aria-label="Note text" value={text} onInput={(event) => persist((event.currentTarget as HTMLTextAreaElement).value)} />
+      <textarea id="note-text" aria-label="Note text" value={state.draft?.text ?? displayText} onInput={(event) => persist((event.currentTarget as HTMLTextAreaElement).value)} />
       {storageError && <p role="alert" class="error">Could not keep this draft on your phone. Free storage space or check browser storage settings.</p>}
       {message && <p role="status">{message}</p>}
     </> : <>
-      <div class="note-actions"><button onClick={() => { setEditing(true); setMessage(''); }} disabled={saving}>Edit</button>{state.draft && <button class="secondary-button" onClick={discard}>Discard draft</button>}</div>
-      {message && <p role="status">{message}</p>}
-      <article class="markdown-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(plainText(state.draft ? state.draft.text : state.text)) }} />
+      <div class="note-actions">
+        <button onClick={() => { setEditing(true); setMessage(''); }} disabled={saving}>Edit</button>
+        {state.draft && <button class="secondary-button" onClick={discard}>Discard draft</button>}
+      </div>
+      {rendered?.path === path && rendered.source === displayText
+        ? <article ref={article} class="markdown-body" dangerouslySetInnerHTML={{ __html: rendered.content }} />
+        : <p role="status">Rendering note…</p>}
     </>}
   </main>;
 }

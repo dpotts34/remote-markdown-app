@@ -4,21 +4,43 @@ export interface NoteFile extends TreeEntry {
   name: string;
 }
 
-export async function loadFileList(owner: string, repo: string, branch: string, token: string): Promise<NoteFile[]> {
-  const result = await getTree(owner, repo, branch, token);
-  if (result.truncated) throw new Error('GitHub could not return the complete file list.');
-  return result.tree.map(entry => ({
-    ...entry,
-    name: entry.path.slice(entry.path.lastIndexOf('/') + 1).replace(/\.md$/i, ''),
-  }));
+export interface LoadedFileList {
+  files: NoteFile[];
+  truncated: boolean;
 }
 
-export function childrenOf(files: NoteFile[], folder: string): NoteFile[] {
+export async function loadFileList(owner: string, repo: string, branch: string, token: string): Promise<LoadedFileList> {
+  const result = await getTree(owner, repo, branch, token);
+  return {
+    truncated: result.truncated,
+    files: result.tree.map(entry => ({
+      ...entry,
+      name: entry.path.slice(entry.path.lastIndexOf('/') + 1).replace(/\.md$/i, ''),
+    })),
+  };
+}
+
+export function isHidden(path: string): boolean {
+  let segmentStart = 0;
+  for (let index = 0; index <= path.length; index += 1) {
+    if (index === path.length || path[index] === '/') {
+      if (path[segmentStart] === '.') return true;
+      segmentStart = index + 1;
+    }
+  }
+  return false;
+}
+
+export function isTextFile(path: string): boolean {
+  return !/\.(?:png|jpe?g|gif|webp|bmp|ico|pdf|zip|7z|rar|gz|bz2|xz|tar|mp3|wav|flac|ogg|m4a|mp4|m4v|mov|avi|mkv|webm|woff2?|ttf|otf|eot|wasm|exe|dll|so|dylib|class|jar|psd|heic|avif|sqlite|db|docx|xlsx|pptx|pages)$/i.test(path);
+}
+
+export function childrenOf(files: NoteFile[], folder: string, showHidden = false): NoteFile[] {
   const prefix = folder ? `${folder}/` : '';
   const children = new Map<string, NoteFile>();
   for (const file of files) {
-    if (file.path.split('/').some(part => part.startsWith('.'))) continue;
-    if (file.type !== 'tree' && (file.type !== 'blob' || ! /\.(?:md|markdown|txt|text|rst|csv|tsv|json|ya?ml|toml|ini|cfg|conf|properties|log|xml|html?|css|js|ts|sh|py|sql)$/i.test(file.path))) continue;
+    if (!showHidden && isHidden(file.path)) continue;
+    if (file.type !== 'tree' && (file.type !== 'blob' || !(file.path.toLowerCase().endsWith('.md') || isTextFile(file.path)))) continue;
     if (!file.path.startsWith(prefix)) continue;
     const remainder = file.path.slice(prefix.length);
     if (!remainder) continue;

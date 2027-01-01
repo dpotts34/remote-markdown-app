@@ -12,6 +12,7 @@ export default defineConfig({
     ...devices['iPhone 13'],
     browserName: 'webkit',
     baseURL,
+    serviceWorkers: 'block',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },

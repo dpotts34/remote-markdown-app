@@ -1,17 +1,22 @@
+import { useLayoutEffect, useState } from 'preact/hooks';
 import { childrenOf, type NoteFile } from '../files/file-list';
+import { INITIAL_VISIBLE_ROWS, readVisibleRows, saveVisibleRows } from '../routes/list-depth';
 
 interface Props {
   files: NoteFile[];
   path: string;
+  showHidden: boolean;
   onOpen(path: string, isFolder: boolean): void;
   onBack(path: string): void;
 }
 
-export function FolderScreen({ files, path, onOpen, onBack }: Props) {
-  const children = childrenOf(files, path);
+export function FolderScreen({ files, path, showHidden, onOpen, onBack }: Props) {
+  const [visibleCount, setVisibleCount] = useState(readVisibleRows);
+  useLayoutEffect(() => setVisibleCount(readVisibleRows()), [path, showHidden, files]);
+  const children = childrenOf(files, path, showHidden);
   const crumbs = path ? path.split('/') : [];
   const parent = crumbs.slice(0, -1).join('/');
-  return <main class="panel browse-panel">
+  return <>
     <header class="screen-header">
       {path && <button class="back-button" onClick={() => onBack(parent)} aria-label="Back to folder">‹</button>}
       <div><div class="eyebrow">NOTES REPOSITORY</div><h1>Folders</h1></div>
@@ -23,11 +28,18 @@ export function FolderScreen({ files, path, onOpen, onBack }: Props) {
         return <span key={target}><span aria-hidden="true"> / </span><a href={`#/folder/${encodeURIComponent(target)}`} onClick={(event) => { event.preventDefault(); onOpen(target, true); }}>{crumb}</a></span>;
       })}
     </nav>
-    {children.length ? <ul class="file-list">{children.map(item => <li key={item.path}>
+    {children.length > visibleCount && <p class="small-note">Showing {visibleCount} of {children.length} items</p>}
+
+    {children.length ? <ul class="file-list">{children.slice(0, visibleCount).map(item => <li key={item.path}>
       <a href={`#/${item.type === 'tree' ? 'folder' : 'note'}/${encodeURIComponent(item.path)}`} onClick={(event) => { event.preventDefault(); onOpen(item.path, item.type === 'tree'); }}>
         <span class="file-icon" aria-hidden="true">{item.type === 'tree' ? '▰' : '▤'}</span><span>{item.name}</span><span class="chevron" aria-hidden="true">›</span>
       </a>
     </li>)}</ul> : <p class="empty-state">This folder is empty.</p>}
-    <p class="small-note">{children.length} {children.length === 1 ? 'item' : 'items'}</p>
-  </main>;
+    {children.length > visibleCount && <button class="more-items" onClick={() => setVisibleCount(count => {
+      const next = count + INITIAL_VISIBLE_ROWS;
+      saveVisibleRows(next);
+      return next;
+    })}>Show more items</button>}
+    {children.length <= visibleCount && <p class="small-note">{children.length} {children.length === 1 ? 'item' : 'items'}</p>}
+  </>;
 }
