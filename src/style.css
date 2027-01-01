@@ -94,6 +94,10 @@ button:disabled { opacity: .65; cursor: wait; }
 .pdf-pages { display: grid; justify-content: center; gap: 14px; overflow: auto; padding: 12px 0; }
 .pdf-page { min-height: 260px; display: grid; place-items: start center; background: var(--surface-raised); box-shadow: 0 2px 10px rgb(0 0 0 / 14%); }
 .pdf-page canvas { display: block; max-width: 100%; height: auto; }
+.embedded-note-placeholder { display: block; margin: 1rem 0; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-raised); }
+.embedded-note-placeholder > a { display: inline-block; font-weight: 700; margin-bottom: .3rem; }
+.embedded-note-body { padding-top: 4px; }
+
 
 .markdown-body h1, .markdown-body h2, .markdown-body h3 { line-height: 1.25; margin: 1.5em 0 .55em; }
 .markdown-body h1:first-child, .markdown-body h2:first-child, .markdown-body h3:first-child { margin-top: 0; }

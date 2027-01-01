@@ -1,4 +1,6 @@
 import type MarkdownIt from 'markdown-it';
+import type { NoteFile } from '../files/file-list';
+import { noteRoute, resolveNoteLink } from './resolve-note-link';
 
 export function embedPlaceholders(md: MarkdownIt): void {
   md.inline.ruler.before('link', 'embed_placeholder', (state, silent) => {
@@ -10,7 +12,15 @@ export function embedPlaceholders(md: MarkdownIt): void {
     const split = raw.lastIndexOf('|');
     const target = (split < 0 ? raw : raw.slice(0, split)).trim();
     const size = split < 0 ? '' : raw.slice(split + 1).trim();
-    if (!silent && /\.pdf$/i.test(target.split('#', 1)[0])) {
+    const context = state.env as { files?: NoteFile[]; currentPath?: string };
+    const [targetPath, ...fragment] = target.split('#');
+    const resolved = context.files && context.currentPath ? resolveNoteLink(target, context.files, context.currentPath) : null;
+    if (!silent && (resolved || /\\.md$/i.test(targetPath))) {
+      const heading = fragment.length ? fragment.join('#') : '';
+      const path = resolved?.path ?? targetPath;
+      const token = state.push('html_inline', '', 0);
+      token.content = `<div class="embedded-note-placeholder" data-embed-path="${escapeAttribute(path)}" data-embed-heading="${escapeAttribute(heading)}" data-embed-title="${escapeAttribute(path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, ''))}"><a href="${noteRoute(path, heading)}">${escapeText(path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, ''))}</a><p>Opening embedded note…</p></div>`;
+    } else if (!silent && /\.pdf$/i.test(targetPath)) {
       const link = state.push('link_open', 'a', 1);
       link.attrSet('href', target);
       link.attrSet('class', 'internal-link');
@@ -31,4 +41,12 @@ export function embedPlaceholders(md: MarkdownIt): void {
     state.pos = end + 2;
     return true;
   });
+}
+
+function escapeAttribute(value: string): string {
+  return value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!);
+}
+
+function escapeText(value: string): string {
+  return escapeAttribute(value);
 }

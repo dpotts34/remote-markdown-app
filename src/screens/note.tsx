@@ -30,6 +30,7 @@ export function NoteScreen({ settings, files, path, heading, onBack }: Props) {
   const [state, setState] = useState<State>({ path, status: 'loading' });
   const article = useRef<HTMLElement>(null);
   const attachmentCache = useRef(new Map<string, Promise<Blob>>());
+  const noteCache = useRef(new Map<string, Promise<string>>());
   const title = path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');
 
 
@@ -66,7 +67,9 @@ export function NoteScreen({ settings, files, path, heading, onBack }: Props) {
       repo: settings.repo.split('/')[1],
       token: settings.token,
       files,
+      currentPath: path,
       cache: attachmentCache.current,
+      noteCache: noteCache.current,
     });
   }, [state, path, settings.repo, settings.token, files]);
 

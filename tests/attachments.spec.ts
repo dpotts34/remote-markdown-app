@@ -53,6 +53,22 @@ test('folders list supported images and PDFs', async ({ page }) => {
   await expect(page.locator('.pdf-page canvas')).toBeVisible();
 });
 
+test('embedded headings render relative to the embedded note without looping', async ({ page }) => {
+  const github = new StandInGitHub({ files: new Map([
+    ['Root.md', '# Root\n\n- [ ] Outer task\n\n![[Embedded#Chosen]]'],
+    ['Embedded.md', '# First\n\nWrong section\n\n# Chosen\n\nRight section\n\n- [ ] Embedded task\n\n![[Root]]\n\n# Later\n\nNot included'],
+  ]) });
+  await openNote(page, github, 'Root.md');
+  await expect(page.getByText('Right section')).toBeVisible();
+  await expect(page.getByText('Wrong section')).toHaveCount(0);
+  await expect(page.getByText('Not included')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Embedded' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Root' })).toBeVisible();
+  await expect(page.locator('input[type=\"checkbox\"][data-embedded=\"true\"]')).toBeDisabled();
+  await expect(page.locator('input[type=\"checkbox\"][data-source-line]:not([data-embedded])')).toBeDisabled();
+  expect(github.requests.filter(request => request.path.includes('/git/blobs/'))).toHaveLength(2);
+});
+
 function makePdf(): string {
   const content = 'BT /F1 18 Tf 30 350 Td (Reading sample PDF) Tj ET';
   const objects = [

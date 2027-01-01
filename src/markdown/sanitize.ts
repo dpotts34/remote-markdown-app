@@ -11,7 +11,7 @@ const ALLOWED_TAGS = [
 ];
 
 const ALLOWED_ATTR = [
-  'href', 'src', 'alt', 'loading', 'decoding', 'referrerpolicy', 'data-attachment-path', 'data-attachment-name', 'target', 'rel', 'type', 'checked', 'disabled', 'class', 'id', 'open', 'data-source-line',
+  'href', 'src', 'alt', 'loading', 'decoding', 'referrerpolicy', 'data-attachment-path', 'data-attachment-name', 'data-embed-path', 'data-embed-heading', 'data-embed-title', 'data-embed-chain', 'data-embed-depth', 'data-embedded', 'target', 'rel', 'type', 'checked', 'disabled', 'class', 'id', 'open', 'data-source-line',
   'xmlns', 'viewBox', 'd', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width',
   'height', 'fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap',
   'stroke-linejoin', 'points', 'transform', 'clip-path', 'role', 'aria-label', 'aria-roledescription',
