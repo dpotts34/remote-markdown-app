@@ -134,6 +134,60 @@ test('edits typed during a delayed conflict check survive the merge', async ({ p
   expect(github.files.get('Folder/Read me.md')).toBe('A\nx\nb\nc\nd');
 });
 
+test('a rate-limited latest-version read preserves the conflict draft', async ({ page }) => {
+  const github = new StandInGitHub();
+  await openNote(page, github);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  const editor = page.getByLabel('Note text');
+  const text = (await editor.inputValue()).replace('- second item', '- local item');
+  await editor.fill(text);
+  github.changeFromElsewhere('Folder/Read me.md', '# Remote version');
+  github.delayNextSave(300);
+  const before = github.requests.filter(request => request.method === 'PUT').length;
+  const saving = page.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => github.requests.filter(request => request.method === 'PUT').length).toBeGreaterThan(before);
+  github.limitNextRequest('short', 20);
+  await saving;
+  await expect(page.getByRole('status')).toContainText('GitHub is limiting requests.');
+  await expect(editor).toHaveValue(text);
+});
+
+test('an expired token while reading latest version preserves the conflict draft', async ({ page }) => {
+  const github = new StandInGitHub();
+  await openNote(page, github);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  const editor = page.getByLabel('Note text');
+  const text = (await editor.inputValue()).replace('- second item', '- local item');
+  await editor.fill(text);
+  github.changeFromElsewhere('Folder/Read me.md', '# Remote version');
+  github.delayNextSave(300);
+  const before = github.requests.filter(request => request.method === 'PUT').length;
+  const saving = page.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => github.requests.filter(request => request.method === 'PUT').length).toBeGreaterThan(before);
+  github.expireToken();
+  await saving;
+  await expect(page.getByRole('status')).toContainText('This access token is no longer valid.');
+  await expect(editor).toHaveValue(text);
+});
+
+test('a timed-out latest-version read preserves the conflict draft', async ({ page }) => {
+  test.setTimeout(35_000);
+  const github = new StandInGitHub();
+  await openNote(page, github);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  const editor = page.getByLabel('Note text');
+  const text = (await editor.inputValue()).replace('- second item', '- local item');
+  await editor.fill(text);
+  github.changeFromElsewhere('Folder/Read me.md', '# Remote version');
+  github.delayNextFileRead(21_000);
+  const before = github.requests.filter(request => request.method === 'PUT').length;
+  const saving = page.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => github.requests.filter(request => request.method === 'PUT').length).toBeGreaterThan(before);
+  await saving;
+  await expect(page.getByRole('status')).toContainText('GitHub did not answer in time.', { timeout: 25_000 });
+  await expect(editor).toHaveValue(text);
+});
+
 test('a deleted note draft can be recreated after reopening the app', async ({ page }) => {
   const github = new StandInGitHub();
   await openNote(page, github);
