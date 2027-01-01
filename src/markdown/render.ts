@@ -1,29 +1,99 @@
-import MarkdownIt from 'markdown-it';
+import MarkdownIt, { type Token } from 'markdown-it';
 import taskLists from 'markdown-it-task-lists';
 import DOMPurify from 'dompurify';
+import type { NoteFile } from '../files/file-list';
+import { wikilinks } from './wikilinks';
+import { noteLinks } from './note-links';
+import { callouts } from './callouts';
+import { obsidianInline } from './obsidian-inline';
+import { headingAnchors } from './heading-anchors';
+import { taskSourceLines } from './task-source-lines';
 
-const markdown = new MarkdownIt({ html: false, linkify: true, breaks: false }).use(taskLists, { enabled: false });
-markdown.disable('image');
-markdown.validateLink = value => {
-  try {
-    const link = new URL(value, location.href);
-    return ['http:', 'https:', 'mailto:'].includes(link.protocol) && /^(https?:\/\/|mailto:)/i.test(value);
-  } catch {
-    return false;
+export interface MarkdownEnricher {
+  register(markdown: MarkdownIt): void;
+  hasRelevantTokens(tokens: Token[]): boolean;
+  enrich(tokens: Token[], markdown: MarkdownIt): Promise<void>;
+}
+
+export interface MarkdownEnricherLoader {
+  matchesSource(source: string): boolean;
+  load(): Promise<MarkdownEnricher>;
+}
+
+function createMarkdown(enrichers: MarkdownEnricher[] = []): MarkdownIt {
+  const markdown = new MarkdownIt({ html: false, linkify: true, breaks: false }).use(taskLists, { enabled: false });
+  markdown.use(wikilinks).use(noteLinks).use(callouts).use(obsidianInline).use(headingAnchors).use(taskSourceLines);
+  markdown.disable('image');
+  markdown.validateLink = value => {
+    const relative = value.startsWith('./') || value.startsWith('../');
+    if (relative && value.split('#', 1)[0].toLowerCase().endsWith('.md')) return true;
+    try {
+      const link = new URL(value, location.href);
+      return ['http:', 'https:', 'mailto:'].includes(link.protocol) && /^(https?:\/\/|mailto:)/i.test(value);
+    } catch {
+      return false;
+    }
+  };
+  markdown.renderer.rules.link_open = (tokens, index, options, _environment, renderer) => {
+    const link = tokens[index];
+    if (!link.attrGet('class')?.includes('internal-link') && !link.attrGet('class')?.includes('is-missing')) {
+      link.attrSet('target', '_blank');
+      link.attrSet('rel', 'noopener noreferrer');
+    }
+    return renderer.renderToken(tokens, index, options);
+  };
+  for (const enricher of enrichers) enricher.register(markdown);
+  return markdown;
+}
+
+function propertiesBlock(source: string): { source: string; properties: string; lineOffset: number } {
+  const match = /^---\s*\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n|$)/.exec(source);
+  if (!match) return { source, properties: '', lineOffset: 0 };
+  const values: string[] = [];
+  for (const line of match[1].split(/\r?\n/)) {
+    const item = /^([\w.-]+):\s*(.*)$/.exec(line);
+    if (!item) continue;
+    const value = item[2].replace(/^['"]|['"]$/g, '').trim();
+    values.push(`<dt>${escapeHtml(item[1])}</dt><dd>${escapeHtml(value)}</dd>`);
   }
-};
-markdown.renderer.rules.link_open = (tokens, index, options, _environment, renderer) => {
-  tokens[index].attrSet('target', '_blank');
-  tokens[index].attrSet('rel', 'noopener noreferrer');
-  return renderer.renderToken(tokens, index, options);
-};
+  return { source: source.slice(match[0].length), properties: values.length ? `<details class="markdown-properties"><summary>Properties</summary><dl>${values.join('')}</dl></details>` : '', lineOffset: match[0].split(/\r?\n/).length - 1 };
+}
 
-export function renderMarkdown(source: string): string {
-  const rendered = markdown.render(source);
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!);
+}
+
+export function renderMarkdown(source: string, files?: NoteFile[], currentPath?: string): string {
+  const document = propertiesBlock(source);
+  const markdown = createMarkdown();
+  const environment = { files, currentPath, sourceLineOffset: document.lineOffset };
+  const tokens = markdown.parse(document.source, environment);
+  const rendered = markdown.renderer.render(tokens, markdown.options, environment);
+  return sanitize(document.properties + rendered);
+}
+
+export async function renderMarkdownAsync(
+  source: string,
+  files?: NoteFile[],
+  currentPath?: string,
+  loaders: readonly MarkdownEnricherLoader[] = [],
+): Promise<string> {
+  const document = propertiesBlock(source);
+  const enrichers = await Promise.all(loaders.filter(loader => loader.matchesSource(document.source)).map(loader => loader.load()));
+  const markdown = createMarkdown(enrichers);
+  const environment = { files, currentPath, sourceLineOffset: document.lineOffset };
+  const tokens = markdown.parse(document.source, environment);
+  for (const enricher of enrichers) {
+    if (enricher.hasRelevantTokens(tokens)) await enricher.enrich(tokens, markdown);
+  }
+  return sanitize(document.properties + markdown.renderer.render(tokens, markdown.options, environment));
+}
+
+function sanitize(rendered: string): string {
   return DOMPurify.sanitize(rendered, {
-    ALLOWED_TAGS: ['a', 'blockquote', 'br', 'code', 'del', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'input', 'li', 'ol', 'p', 'pre', 's', 'strong', 'table', 'tbody', 'td', 'th', 'thead', 'tr', 'ul'],
-    ALLOWED_ATTR: ['href', 'target', 'rel', 'type', 'checked', 'disabled'],
+    ALLOWED_TAGS: ['a', 'aside', 'blockquote', 'br', 'code', 'dd', 'del', 'details', 'div', 'dl', 'dt', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'input', 'li', 'mark', 'ol', 'p', 'pre', 's', 'strong', 'summary', 'table', 'tbody', 'td', 'th', 'thead', 'tr', 'ul', 'span', 'svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text', 'tspan', 'defs', 'clippath', 'math', 'mrow', 'mi', 'mn', 'mo', 'ms', 'mtext', 'mspace', 'msup', 'msub', 'msubsup', 'mfrac', 'msqrt', 'mroot', 'mstyle', 'mover', 'munder', 'munderover', 'mtable', 'mtr', 'mtd', 'semantics', 'annotation'],
+    ALLOWED_ATTR: ['href', 'target', 'rel', 'type', 'checked', 'disabled', 'class', 'id', 'open', 'data-source-line', 'xmlns', 'viewBox', 'd', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height', 'fill', 'stroke', 'stroke-width', 'points', 'transform', 'clip-path', 'role', 'aria-label', 'focusable', 'preserveAspectRatio', 'encoding'],
     FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed'],
     FORBID_ATTR: ['style'],
-  }).replace(/<input type="checkbox"/g, '<input type="checkbox" disabled');
+  }).replace(/<input type=\"checkbox\"/g, '<input type=\"checkbox\" disabled');
 }
