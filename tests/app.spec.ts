@@ -94,7 +94,7 @@ test('unknown repositories and invalid tokens show a plain setup error', async (
   await expect(page.getByRole('alert')).toContainText('Check the repository and access token');
   await page.getByLabel('Access token').fill('invalid-token');
   await page.getByRole('button', { name: 'Connect repository' }).click();
-  await expect(page.getByRole('alert')).toContainText('Check the repository and access token');
+  await expect(page.getByRole('alert')).toContainText('This access token was not accepted');
 });
 
 test('file-list failures keep the session and can be retried', async ({ page }) => {

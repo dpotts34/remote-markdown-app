@@ -33,8 +33,8 @@ export async function saveResolvingConflicts(draft: NoteDraft, token: string, up
       current = await getFile(owner, repo, working.path, token);
     } catch (error) {
       if (error instanceof GitHubError && error.status === 404) result = { type: 'deleted' };
-      else if (error instanceof GitHubError && error.status === 403) result = { type: 'permission' };
-      else result = { type: 'failed' };
+      else if (error instanceof GitHubError && error.kind === 'forbidden') result = { type: 'permission' };
+      else result = { type: 'failed', error };
       break;
     }
     const latest = readDraft(working.repo, working.path) ?? working;
