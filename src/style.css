@@ -43,6 +43,11 @@ button:disabled { opacity: .65; cursor: wait; }
 .markdown-body blockquote { margin-left: 0; padding: 2px 14px; border-left: 3px solid #90aa83; color: #596255; }
 .markdown-body pre { overflow-x: auto; padding: 14px; background: #f2f4f0; border-radius: 9px; font-size: .88rem; }
 .markdown-body code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; }
+.markdown-body .math-scroll, .markdown-body .diagram-scroll { display: inline-block; max-width: 100%; overflow-x: auto; vertical-align: middle; }
+.markdown-body .math-display { display: block; margin: .8em 0; }
+.markdown-body .diagram-scroll { display: block; margin: .8em 0; --pele-bg: transparent; --pele-fg: #262a25; --pele-muted: #596255; --pele-line: #596255; --pele-surface: #f2f4f0; --pele-surface-alt: #e8ebe6; --pele-border: #dfe4dc; }
+.markdown-body .diagram-scroll svg { display: block; max-width: none; }
+.markdown-body .diagram-error { white-space: pre-wrap; overflow-wrap: anywhere; }
 .markdown-body table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 .markdown-body th, .markdown-body td { border: 1px solid #dfe4dc; padding: 7px 10px; text-align: left; }
 .markdown-body input[type=checkbox] { width: 18px; height: 18px; vertical-align: middle; accent-color: #55764c; }
@@ -65,6 +70,7 @@ button:disabled { opacity: .65; cursor: wait; }
   .file-list a:active { background: #30392d; }
   .markdown-body blockquote { color: #c1cbbb; }
   .markdown-body pre { background: #161a15; }
+  .markdown-body .diagram-scroll { --pele-fg: #edf1e9; --pele-muted: #c1cbbb; --pele-line: #c1cbbb; --pele-surface: #161a15; --pele-surface-alt: #30392d; --pele-border: #434b3e; }
   .markdown-body th, .markdown-body td { border-color: #434b3e; }
   .error { color: #ffb8af; background: #3a2421; border-color: #70413b; }
 }
