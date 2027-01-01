@@ -32,8 +32,8 @@ export function routeTo(screen: 'folder' | 'note' | 'search', path = '', heading
       return;
     }
     if (current.screen === 'search') {
-      replaceHistoryState({ remoteMarkdownVisibleRows: 100 });
-      history.replaceState(history.state, '', next);
+      // One call per keystroke: Safari throws after 100 history updates in 30 seconds.
+      history.replaceState({ ...state, remoteMarkdownVisibleRows: 100 }, '', next);
       return;
     }
     location.hash = next;
