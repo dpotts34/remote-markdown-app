@@ -57,6 +57,6 @@ export function AppShell() {
     setSettings(next);
   }} onQueryChange={query => {
     routeTo('search', query);
-    setRoute(readRoute());
+    if (query) setRoute(readRoute());
   }} /></RepositoryFileList>;
 }

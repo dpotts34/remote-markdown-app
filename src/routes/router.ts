@@ -1,3 +1,5 @@
+import { goBack, replaceHistoryState } from './scroll';
+
 export type Route = { screen: 'setup' } | { screen: 'folder'; path: string } | { screen: 'note'; path: string; heading?: string } | { screen: 'search'; query: string };
 
 export function readRoute(): Route {
@@ -21,7 +23,27 @@ export function readRoute(): Route {
 
 export function routeTo(screen: 'folder' | 'note' | 'search', path = '', heading?: string): void {
   const next = `#/${screen}/${encodeURIComponent(path)}${screen === 'note' && heading ? `#${encodeURIComponent(heading)}` : ''}`;
+  if (screen === 'search') {
+    const current = readRoute();
+    const state = history.state && typeof history.state === 'object' ? history.state as Record<string, unknown> : {};
+    const origin = typeof state.remoteMarkdownSearchOrigin === 'string' ? state.remoteMarkdownSearchOrigin : '';
+    if (!path) {
+      goBack(() => routeTo('folder', origin));
+      return;
+    }
+    if (current.screen === 'search') {
+      replaceHistoryState({ remoteMarkdownVisibleRows: 100 });
+      history.replaceState(history.state, '', next);
+      return;
+    }
+    location.hash = next;
+    replaceHistoryState({
+      remoteMarkdownSearchOrigin: current.screen === 'folder' ? current.path : '',
+      remoteMarkdownVisibleRows: 100,
+    });
+    return;
+  }
   if (location.hash === next) return;
-  if (screen === 'search') history.replaceState(null, '', next);
-  else location.hash = next;
+  location.hash = next;
+  if (screen === 'folder') replaceHistoryState({ remoteMarkdownVisibleRows: 100 });
 }

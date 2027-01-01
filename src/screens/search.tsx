@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useLayoutEffect, useState } from 'preact/hooks';
 import { isHidden, type NoteFile } from '../files/file-list';
 import { FolderScreen } from './folder';
 import { routeTo } from '../routes/router';
+import { INITIAL_VISIBLE_ROWS, readVisibleRows, saveVisibleRows } from '../routes/list-depth';
+import { finishScrollRestore, restoreScrollPosition } from '../routes/scroll';
 
 
 interface Props {
@@ -15,8 +17,12 @@ interface Props {
 }
 
 export function SearchScreen({ files, query, folder, showHidden, onHiddenChange, onQueryChange, onOpen }: Props) {
-  const [visibleCount, setVisibleCount] = useState(100);
-  useEffect(() => setVisibleCount(100), [query, folder]);
+  const [visibleCount, setVisibleCount] = useState(readVisibleRows);
+  useLayoutEffect(() => {
+    setVisibleCount(readVisibleRows());
+    restoreScrollPosition();
+    finishScrollRestore();
+  }, [query, folder]);
   const term = query.trim().toLocaleLowerCase();
   const matches = term
     ? files.filter(file => file.type === 'blob' && file.path.toLowerCase().endsWith('.md') && (showHidden || !isHidden(file.path)) && file.name.toLocaleLowerCase().includes(term))
@@ -31,6 +37,7 @@ export function SearchScreen({ files, query, folder, showHidden, onHiddenChange,
   return <main class="panel browse-panel">
     {query.trim() && <header class="screen-header"><div><div class="eyebrow">NOTES REPOSITORY</div><h1>Search notes</h1></div></header>}
     <label class="search-label">Find a note<input type="search" aria-label="Find a note" value={query} onInput={event => onQueryChange((event.currentTarget as HTMLInputElement).value)} /></label>
+    <label class="hidden-toggle search-hidden-toggle"><input type="checkbox" checked={showHidden} onChange={event => onHiddenChange((event.currentTarget as HTMLInputElement).checked)} /> Show hidden files and folders</label>
     {query.trim() ? matches.length
       ? <>
         <ul class="file-list search-results">{matches.slice(0, visibleCount).map(file => {
@@ -38,10 +45,13 @@ export function SearchScreen({ files, query, folder, showHidden, onHiddenChange,
           const folder = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : 'Notes repository';
           return <li key={file.path}><a href={`#/note/${encodeURIComponent(file.path)}`} onClick={event => { event.preventDefault(); onOpen(file.path, false); }}><span class="file-icon" aria-hidden="true">▤</span><span class="search-result-label"><strong>{name}</strong><small>{folder}</small></span><span class="chevron" aria-hidden="true">›</span></a></li>;
         })}</ul>
-        {matches.length > visibleCount && <button class="more-items" onClick={() => setVisibleCount(count => count + 100)}>Show more results</button>}
+        {matches.length > visibleCount && <button class="more-items" onClick={() => setVisibleCount(count => {
+          const next = count + INITIAL_VISIBLE_ROWS;
+          saveVisibleRows(next);
+          return next;
+        })}>Show more results</button>}
       </>
       : <p class="empty-state">No matching notes.</p>
       : <FolderScreen files={files} path={folder} showHidden={showHidden} onOpen={onOpen} onBack={path => routeTo('folder', path)} />}
-    <label class="hidden-toggle search-hidden-toggle"><input type="checkbox" checked={showHidden} onChange={event => onHiddenChange((event.currentTarget as HTMLInputElement).checked)} /> Show hidden folders</label>
   </main>;
 }

@@ -74,7 +74,7 @@ test('folder and search restore scroll and expanded rows after opening a note', 
   await expect(page.locator('.note-header')).toBeVisible();
   await page.goBack();
   await expect(page.locator('.file-list li')).toHaveCount(300);
-  await expect.poll(() => page.evaluate(() => Math.abs(window.scrollY - folderScroll))).toBeLessThan(10);
+  await expect.poll(() => page.evaluate(scroll => Math.abs(window.scrollY - scroll), folderScroll)).toBeLessThan(10);
 
   await page.getByRole('searchbox', { name: 'Find a note' }).fill('0');
   for (let pageNumber = 0; pageNumber < 2; pageNumber += 1) {
@@ -88,7 +88,7 @@ test('folder and search restore scroll and expanded rows after opening a note', 
   await expect(page.locator('.note-header')).toBeVisible();
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(page.locator('.search-results li')).toHaveCount(300);
-  await expect.poll(() => page.evaluate(() => Math.abs(window.scrollY - searchScroll))).toBeLessThan(10);
+  await expect.poll(() => page.evaluate(scroll => Math.abs(window.scrollY - scroll), searchScroll)).toBeLessThan(10);
 });
 
 test('note back navigation restores folder and search routes, including browser back', async ({ page }) => {
@@ -142,7 +142,7 @@ test('hidden files and folders are opt-in, remembered, and hidden text files ope
   await page.getByRole('searchbox', { name: 'Find a note' }).fill('secret');
   await expect(page.getByRole('link', { name: /Secret/ })).toHaveCount(0);
   await page.getByRole('searchbox', { name: 'Find a note' }).fill('');
-  const option = page.getByRole('checkbox', { name: 'Show hidden folders' });
+  const option = page.getByRole('checkbox', { name: 'Show hidden files and folders' });
   await option.check();
   await expect(page.getByRole('link', { name: '.gitignore' })).toBeVisible();
   await page.getByRole('link', { name: '.hidden', exact: true }).click();
@@ -153,7 +153,7 @@ test('hidden files and folders are opt-in, remembered, and hidden text files ope
   await expect(page.getByText('{"visible": true}')).toBeVisible();
   await page.reload();
   await page.getByRole('button', { name: 'Back' }).click();
-  await expect(page.getByRole('checkbox', { name: 'Show hidden folders' })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Show hidden files and folders' })).toBeChecked();
   await page.getByRole('link', { name: 'All notes' }).click();
   await page.getByRole('searchbox', { name: 'Find a note' }).fill('secret');
   await expect(page.getByRole('link', { name: /Secret/ })).toBeVisible();

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useLayoutEffect, useState } from 'preact/hooks';
 import { childrenOf, type NoteFile } from '../files/file-list';
+import { INITIAL_VISIBLE_ROWS, readVisibleRows, saveVisibleRows } from '../routes/list-depth';
 
 interface Props {
   files: NoteFile[];
@@ -10,8 +11,8 @@ interface Props {
 }
 
 export function FolderScreen({ files, path, showHidden, onOpen, onBack }: Props) {
-  const [visibleCount, setVisibleCount] = useState(100);
-  useEffect(() => setVisibleCount(100), [path, showHidden, files]);
+  const [visibleCount, setVisibleCount] = useState(readVisibleRows);
+  useLayoutEffect(() => setVisibleCount(readVisibleRows()), [path, showHidden, files]);
   const children = childrenOf(files, path, showHidden);
   const crumbs = path ? path.split('/') : [];
   const parent = crumbs.slice(0, -1).join('/');
@@ -34,7 +35,11 @@ export function FolderScreen({ files, path, showHidden, onOpen, onBack }: Props)
         <span class="file-icon" aria-hidden="true">{item.type === 'tree' ? '▰' : '▤'}</span><span>{item.name}</span><span class="chevron" aria-hidden="true">›</span>
       </a>
     </li>)}</ul> : <p class="empty-state">This folder is empty.</p>}
-    {children.length > visibleCount && <button class="more-items" onClick={() => setVisibleCount(count => count + 100)}>Show more items</button>}
+    {children.length > visibleCount && <button class="more-items" onClick={() => setVisibleCount(count => {
+      const next = count + INITIAL_VISIBLE_ROWS;
+      saveVisibleRows(next);
+      return next;
+    })}>Show more items</button>}
     {children.length <= visibleCount && <p class="small-note">{children.length} {children.length === 1 ? 'item' : 'items'}</p>}
   </>;
 }
