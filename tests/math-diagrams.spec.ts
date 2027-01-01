@@ -145,6 +145,7 @@ test('preserves diagram and MathML rendering attributes', async ({ page }) => {
   ].join('\n');
   await openNote(page, new StandInGitHub({ files: new Map([['Preserve.md', source]]) }), 'Preserve.md');
   await expect(page.locator('.markdown-body svg')).toHaveCount(5);
+  expect(await page.locator('svg.pele-pie text.pele-title').evaluate(node => getComputedStyle(node).fontWeight)).toBe('700');
   await expect(page.locator('.markdown-body math[display="block"]')).toHaveCount(1);
   await expect(page.locator('.markdown-body math mtable')).toHaveCount(1);
   await expect(page.locator('.markdown-body math mtd.math-matrix-cell')).toHaveCount(4);

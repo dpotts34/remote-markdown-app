@@ -44,7 +44,8 @@ function inlineStyleFreeSvg(svg: string): string {
     '--_bg': 'var(--pele-bg, #fff)', '--_fg': 'var(--pele-fg, #1f1f1f)', '--_m': 'var(--pele-muted, #6e6e6e)',
     '--_l': 'var(--pele-line, #1f1f1f)', '--_s': 'var(--pele-surface, #f3f3f3)', '--_a': 'var(--pele-surface-alt, #e6e6e6)',
     '--_b': 'var(--pele-border, #8a8a8a)', '--_c': 'var(--pele-accent, #5b7bd5)', '--_r': 'var(--pele-radius, 4px)',
-    '--_fm': 'var(--pele-font-mono, monospace)',
+    '--_fm': 'var(--pele-font-mono, monospace)', '--_w': 'var(--pele-font-weight, 400)',
+    '--_hw': 'var(--pele-heading-weight, 700)', '--_tw': 'var(--pele-title-weight, 700)',
   };
   return svg.replace(/var\((--_[a-z]+)\)/g, (_match, name: string) => variables[name] ?? 'initial');
 }
