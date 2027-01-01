@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'preact/hooks';
 import { getBlob } from '../github/api';
 import type { NoteFile } from '../files/file-list';
-import { renderRichMarkdown } from '../markdown/render-rich';
+import { renderMarkdownAsync } from '../markdown/render';
+import { mathEnricherLoader } from '../markdown/math-enricher';
+import { diagramEnricherLoader } from '../markdown/diagram-enricher';
 import type { SavedSettings } from '../session/settings';
 
 interface Props {
@@ -33,7 +35,7 @@ export function NoteScreen({ settings, files, path, onBack }: Props) {
           return;
         }
         const markdown = await getBlob(owner, repo, file.sha, settings.token);
-        const content = await renderRichMarkdown(markdown, files, path);
+        const content = await renderMarkdownAsync(markdown, files, path, [mathEnricherLoader, diagramEnricherLoader]);
         if (active) setState({ path, status: 'ready', content });
       } catch {
         if (active) setState({ path, status: 'error' });

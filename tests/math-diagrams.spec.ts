@@ -15,14 +15,16 @@ async function openNote(page: Page, github: StandInGitHub, path: string) {
 test('a plain note does not request math or diagram code', async ({ page }) => {
   const requestedScripts: string[] = [];
   page.on('request', request => { if (request.resourceType() === 'script') requestedScripts.push(new URL(request.url()).pathname); });
-  await openNote(page, new StandInGitHub({ files: new Map([['Plain.md', '# Plain note\n\n$5 and $10 are prices.\n\n```txt\n$not math$\n```']]) }), 'Plain.md');
+  await openNote(page, new StandInGitHub({ files: new Map([['Plain.md', '# Plain note\n\n$5 and $10 are prices.\n\n`$$inline code$$`\n\n```txt\n$$fenced code$$\n$not math$\n```']]) }), 'Plain.md');
   await expect(page.getByText('$5 and $10 are prices.')).toBeVisible();
+  await expect(page.locator('code').getByText('$$inline code$$')).toBeVisible();
+  await expect(page.locator('pre code.language-txt')).toContainText('$$fenced code$$');
   await expect(page.locator('.markdown-body math, .markdown-body svg')).toHaveCount(0);
   expect(requestedScripts).toHaveLength(1);
 });
 
 test('inline and block formulas render without inline styles and wide output scrolls locally', async ({ page }) => {
-  await openNote(page, new StandInGitHub({ files: new Map([['Math.md', 'Inline $x^2 + y^2$ and block:\n\n$$\\int_0^1 x^2 \\ dx = \\frac{1}{3}$$']]) }), 'Math.md');
+  await openNote(page, new StandInGitHub({ files: new Map([['Math.md', 'Inline $x^2 + y^2$ and block:\n\n$$\n\\int_0^1 x^2 \\, dx\n= \\frac{1}{3}\n$$']]) }), 'Math.md');
   await expect(page.locator('.markdown-body math')).toHaveCount(2);
   expect(await page.locator('.markdown-body math').evaluateAll(nodes => nodes.every(node => !node.closest('[style]') && !node.hasAttribute('style')))).toBeTruthy();
   expect(await page.locator('.markdown-body').evaluate(node => getComputedStyle(node).overflowX)).toBe('visible');
@@ -50,11 +52,55 @@ test('invalid math and diagrams keep their source and do not hide other note con
 });
 
 test('wide formulas and diagrams can scroll without scrolling the note', async ({ page }) => {
-  await openNote(page, new StandInGitHub({ files: new Map([['Wide.md', '$$\\underbrace{x+x+x+x+x+x+x+x+x+x+x+x}_{\\text{a deliberately very wide expression}}$$\n\n```mermaid\nflowchart LR\n  A[One] --> B[Two] --> C[Three] --> D[Four] --> E[Five]\n```']]) }), 'Wide.md');
+  await openNote(page, new StandInGitHub({ files: new Map([['Wide.md', '$$\\underbrace{x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x}_{\\text{a deliberately very wide expression}}$$\n\n```mermaid\nflowchart LR\n  A[One] --> B[Two] --> C[Three] --> D[Four] --> E[Five]\n```']]) }), 'Wide.md');
   await expect(page.locator('.markdown-body math')).toBeVisible();
   await expect(page.locator('.markdown-body svg')).toBeVisible();
-  const overflow = await page.locator('.markdown-body .math-scroll, .markdown-body .diagram-scroll').evaluateAll(nodes => nodes.map(node => ({ width: node.clientWidth, scrollWidth: node.scrollWidth })));
-  expect(overflow.some(item => item.scrollWidth > item.width)).toBeTruthy();
+  const math = await page.locator('.markdown-body .math-scroll').evaluate(node => ({ width: node.clientWidth, scrollWidth: node.scrollWidth }));
+  const diagram = await page.locator('.markdown-body .diagram-scroll').evaluate(node => ({ width: node.clientWidth, scrollWidth: node.scrollWidth }));
+  expect(math.scrollWidth).toBeGreaterThan(math.width);
+  expect(diagram.scrollWidth).toBeGreaterThan(diagram.width);
   expect(await page.locator('body').evaluate(node => node.scrollWidth <= node.clientWidth)).toBeTruthy();
 
+});
+test('math and diagrams render inside callouts and lists without damaging ordinary code', async ({ page }) => {
+  const source = [
+    '> [!note] Callout',
+    '>',
+    '> Math $x+y$.',
+    '>',
+    '> ```mermaid',
+    '> flowchart LR',
+    '>   A[Quote] --> B[Diagram]',
+    '> ```',
+    '',
+    '- List formula $a+b$',
+    '- Mermaid:',
+    '  ```mermaid',
+    '  flowchart TD',
+    '    A[Quote] --> B[Diagram]',
+    '  ```',
+    '',
+    '`$$inline code$$`',
+    '',
+    '```txt',
+    '$$fenced code$$',
+    'ordinary code stays code',
+    '```',
+    '',
+    'Literal $& and $1 values; $5 and $10 are prices.',
+    '',
+    '[Web link](https://example.org) beside $x+y$.',
+  ].join('\n');
+  await openNote(page, new StandInGitHub({ files: new Map([['Nested.md', source]]) }), 'Nested.md');
+  await expect(page.locator('aside math')).toHaveCount(1);
+  await expect(page.locator('aside svg')).toHaveCount(1);
+  await expect(page.locator('li math')).toHaveCount(1);
+  await expect(page.locator('li svg')).toHaveCount(1);
+  await expect(page.locator('.markdown-body svg')).toHaveCount(2);
+  await expect(page.locator('.markdown-body math')).toHaveCount(3);
+  await expect(page.locator('code').getByText('$$inline code$$')).toBeVisible();
+  await expect(page.locator('pre code.language-txt')).toContainText('$$fenced code$$');
+  await expect(page.locator('pre code.language-txt')).toContainText('ordinary code stays code');
+  await expect(page.getByText('Literal $& and $1 values; $5 and $10 are prices.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Web link' })).toHaveAttribute('target', '_blank');
 });
