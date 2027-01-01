@@ -2,8 +2,8 @@ import { useEffect, useState } from 'preact/hooks';
 import { type LoadedFileList } from '../files/file-list';
 import { RepositoryFileList, useRepositoryFileList } from '../files/repository-file-list';
 import { readRoute, routeTo, type Route } from '../routes/router';
+import { goBack, observeScrollPositions } from '../routes/scroll';
 import { readSettings, saveSettings, type SavedSettings } from '../session/settings';
-
 import { NoteScreen } from './note';
 import { SearchScreen } from './search';
 import { SessionScreen } from './session';
@@ -18,9 +18,11 @@ function RouteScreen({ settings, route, onSettings }: RouteProps) {
   const { files, truncated } = useRepositoryFileList();
   return <>
     {truncated && <p role="alert" class="error incomplete-warning">GitHub returned an incomplete file list. Some notes or folders may be missing.</p>}
-
     {route.screen === 'note'
-      ? <NoteScreen key={route.path} settings={settings} files={files} path={route.path} onBack={() => history.back()} />
+      ? <NoteScreen key={route.path} settings={settings} files={files} path={route.path} onBack={() => {
+          const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
+          goBack(() => routeTo('folder', parent));
+        }} />
       : <SearchScreen files={files} query={route.screen === 'search' ? route.query : ''} folder={route.screen === 'folder' ? route.path : ''} showHidden={settings.showHidden} onHiddenChange={showHidden => onSettings({ ...settings, showHidden })} onOpen={(nextPath, isFolder) => routeTo(isFolder ? 'folder' : 'note', nextPath)} />}
   </>;
 }
@@ -29,6 +31,8 @@ export function AppShell() {
   const [settings, setSettings] = useState<SavedSettings | null>(readSettings);
   const [initialFiles, setInitialFiles] = useState<LoadedFileList | null>(null);
   const [route, setRoute] = useState(readRoute);
+
+  useEffect(() => observeScrollPositions(), []);
 
   useEffect(() => {
     const update = () => setRoute(readRoute());
