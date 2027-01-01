@@ -37,7 +37,7 @@ test('typing after a combined save fails keeps the change from elsewhere', async
     else await route.fallback();
   });
   await save(page).click();
-  await expect(page.getByRole('status')).toContainText(/could not save/i);
+  await expect(page.locator('.draft-indicator, .note-panel > p[role="status"]').filter({ hasText: /could not save/i })).toBeVisible();
   await expect(editor(page)).toHaveValue(/added elsewhere/);
   await editor(page).press('Control+End');
   await editor(page).pressSequentially('!');
@@ -79,7 +79,7 @@ test('ticking after a combined save fails ticks the box that was tapped', async 
     else await route.fallback();
   });
   await save(page).click();
-  await expect(page.getByRole('status')).toContainText(/could not save/i);
+  await expect(page.locator('.draft-indicator, .note-panel > p[role="status"]').filter({ hasText: /could not save/i })).toBeVisible();
   await page.locator('.markdown-body li', { hasText: 'second' }).getByRole('checkbox').click();
   await save(page).click();
   await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
@@ -110,7 +110,7 @@ test('undoing an edit after a lost reply also undoes it on GitHub', async ({ pag
   await editor(page).fill(ORIGINAL.replace('one', 'WRONG'));
   github.loseNextSaveReply();
   await save(page).click();
-  await expect(page.getByRole('status')).toContainText(/could not save/i);
+  await expect(page.locator('.draft-indicator, .note-panel > p[role="status"]').filter({ hasText: /could not save/i })).toBeVisible();
   expect(content(github)).toContain('WRONG');
   await editor(page).fill(ORIGINAL);
   await save(page).click();
@@ -233,7 +233,7 @@ test('a clash with an unrelated commit is retried, and never blamed on the token
   await page.getByRole('checkbox').first().click();
   github.clashNextSaves(2);
   await save(page).click();
-  await expect(page.getByRole('status')).toContainText(/could not save/i);
+  await expect(page.locator('.draft-indicator, .note-panel > p[role="status"]').filter({ hasText: /could not save/i })).toBeVisible();
   github.clashNextSaves(1);
   await save(page).click();
   await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
