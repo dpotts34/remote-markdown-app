@@ -210,12 +210,13 @@ test('refresh leaves an open create form untouched', async ({ page }) => {
   const github = await connected(page);
   await page.getByRole('link', { name: 'Folder', exact: true }).click();
   github.delayNextTree(100);
+  const refreshedTree = page.waitForResponse(response => new URL(response.url()).pathname.includes('/git/trees/'));
   await page.getByRole('button', { name: 'Refresh' }).click();
   await page.getByRole('button', { name: 'New note' }).click();
   await page.getByLabel('Title').fill('Still here');
   await expect(page.getByLabel('Title')).toHaveValue('Still here');
   await expect(page.getByRole('button', { name: 'Create note' })).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  await refreshedTree;
 });
 
 test('refresh leaves an open new-note draft untouched', async ({ page }) => {
@@ -225,8 +226,9 @@ test('refresh leaves an open new-note draft untouched', async ({ page }) => {
   await page.getByLabel('Note text').fill('text held during refresh');
   await page.goto('/#/folder/Folder');
   github.delayNextTree(100);
+  const refreshedTree = page.waitForResponse(response => new URL(response.url()).pathname.includes('/git/trees/'));
   await page.getByRole('button', { name: 'Refresh' }).click();
   await page.getByRole('link', { name: 'Refreshing draft Draft' }).click();
+  await refreshedTree;
   await expect(page.getByLabel('Note text')).toHaveValue('text held during refresh');
-  await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
 });

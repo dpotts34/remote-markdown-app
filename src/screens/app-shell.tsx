@@ -24,7 +24,11 @@ interface RouteProps {
 
 function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }: RouteProps) {
   const { files, truncated, refreshVersion, refreshing, changed, refreshError, pullPrompt, refresh, updateSha, addFile } = useRepositoryFileList();
-  const draftPaths = new Set(listDrafts().filter(draft => draft.repo === settings.repo && readDraft(draft.repo, draft.path)?.baseSha === null).map(draft => draft.path));
+  const draftPaths = new Set(listDrafts().filter(draft => {
+    if (draft.repo !== settings.repo) return false;
+    const saved = readDraft(draft.repo, draft.path);
+    return saved?.baseSha === null && saved.sha === '';
+  }).map(draft => draft.path));
   const createForPath = (path: string) => {
     const clean = path.replace(/\\/g, '/');
     const folder = clean.includes('/') ? clean.slice(0, clean.lastIndexOf('/')) : '';
