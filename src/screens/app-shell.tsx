@@ -5,7 +5,7 @@ import { readRoute, routeTo, type Route } from '../routes/router';
 import { goBack, observeScrollPositions } from '../routes/scroll';
 import { readSettings, saveSettings, type SavedSettings } from '../session/settings';
 import { listDrafts, removeAllDrafts } from '../edit/drafts';
-import { abortPendingRequests } from '../github/api';
+import { abortPendingRequests, getRepository } from '../github/api';
 import { waitForRunningSave } from '../edit/save';
 import { NoteScreen } from './note';
 import { SearchScreen } from './search';
@@ -20,18 +20,7 @@ interface RouteProps {
 }
 
 function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }: RouteProps) {
-  const { files, truncated, updateSha, reload } = useRepositoryFileList();
-  useEffect(() => {
-    const refreshVisible = () => {
-      if (!document.hidden) reload();
-    };
-    document.addEventListener('visibilitychange', refreshVisible);
-    const timer = setInterval(reload, 30_000);
-    return () => {
-      document.removeEventListener('visibilitychange', refreshVisible);
-      clearInterval(timer);
-    };
-  }, []);
+  const { files, truncated, updateSha } = useRepositoryFileList();
   return <>
     {truncated && <p role="alert" class="error incomplete-warning">GitHub returned an incomplete file list. Some notes or folders may be missing.</p>}
     {route.screen === 'note'
@@ -71,6 +60,21 @@ export function AppShell() {
       removeEventListener('remote-markdown-offline', disconnected);
       removeEventListener('remote-markdown-online', online);
       removeEventListener('online', online);
+    };
+  }, [settings, offline]);
+
+  // iOS doesn't always report that the connection is back. Any reply from GitHub does.
+  useEffect(() => {
+    if (!offline || !settings) return;
+    const [owner, repo] = settings.repo.split('/');
+    const probe = () => {
+      if (!document.hidden) getRepository(owner, repo, settings.token).catch(() => undefined);
+    };
+    document.addEventListener('visibilitychange', probe);
+    const timer = setInterval(probe, 30_000);
+    return () => {
+      document.removeEventListener('visibilitychange', probe);
+      clearInterval(timer);
     };
   }, [settings, offline]);
 

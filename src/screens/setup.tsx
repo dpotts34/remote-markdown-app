@@ -17,7 +17,9 @@ const tokenUrl = 'https://github.com/settings/personal-access-tokens/new?name=Re
 export function SetupScreen(props: Props) {
   return <main class={props.tokenOnly ? 'panel setup-panel reauth-panel' : 'panel setup-panel'}>
     <h1>{props.tokenOnly ? 'Enter a new access token' : 'Connect your notes repo'}</h1>
-    {!props.tokenOnly && <p class="intro">Read Markdown notes in a private GitHub repository. Your notes stay on GitHub.</p>}
+    {props.tokenOnly
+      ? <p class="intro">GitHub no longer accepts the saved token. <a href={tokenUrl} target="_blank" rel="noreferrer">Create a new one</a>, select only your notes repository, and paste it here. Your place and drafts are kept.</p>
+      : <p class="intro">Read Markdown notes in a private GitHub repository. Your notes stay on GitHub.</p>}
     {!props.tokenOnly && <ol class="setup-steps">
       <li><a href={tokenUrl} target="_blank" rel="noreferrer">Create an access token</a> with the pre-filled one-year expiry and Contents read/write permission.</li>
       <li>On GitHub, select only the repository that holds your notes.</li>
@@ -37,7 +39,7 @@ export function SetupScreen(props: Props) {
     {props.offline && <button type="button" class="retry-button" onClick={props.onRetry}>Try again</button>}
     {props.tokenOnly && props.onCancel && <button type="button" class="secondary-button" onClick={props.onCancel}>Back to notes</button>}
     {!props.tokenOnly && <p class="small-note">Edit and save notes directly to GitHub. Unsaved drafts are kept in this browser until saved or discarded.</p>}
-    {!isHomeScreenApp() && <p class="home-hint">On iPhone, tap Share, then Add to Home Screen. Add the app before signing in; Home Screen apps don’t share Safari’s saved sign-in.</p>}
+    {!props.tokenOnly && !isHomeScreenApp() && <p class="home-hint">On iPhone, tap Share, then Add to Home Screen. Add the app before signing in; Home Screen apps don’t share Safari’s saved sign-in.</p>}
   </main>;
 }
 

@@ -105,6 +105,47 @@ test('offline state clears and the current note retries when the app becomes vis
   await expect(page.locator('.offline-message')).toHaveCount(0);
 });
 
+test('an open editor stays open over time, on returning to the app, and through lost signal', async ({ page }) => {
+  await page.clock.install();
+  const github = new StandInGitHub();
+  await connect(page, github);
+  await page.getByRole('link', { name: 'Folder', exact: true }).click();
+  await page.getByRole('link', { name: 'Read me', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit' }).click();
+  const editor = page.getByLabel('Note text');
+  await editor.fill('still typing');
+  await editor.evaluate(element => { (element as HTMLElement).dataset.original = 'yes'; });
+  const requestsBefore = github.requests.length;
+
+  await page.clock.runFor(120_000);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(editor).toHaveAttribute('data-original', 'yes');
+  expect(github.requests.slice(requestsBefore).filter(request => request.path.includes('/git/trees/'))).toHaveLength(0);
+
+  github.goOffline();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText(/draft is safe/i).first()).toBeVisible();
+  await page.clock.runFor(95_000);
+  await expect(editor).toHaveAttribute('data-original', 'yes');
+  github.goOnline();
+  await page.clock.runFor(35_000);
+  await expect(page.locator('.offline-message')).toHaveCount(0);
+  await expect(editor).toHaveAttribute('data-original', 'yes');
+  await expect(editor).toHaveValue('still typing');
+});
+
+test('a file list that could not load comes back by itself when GitHub answers again', async ({ page }) => {
+  const github = new StandInGitHub();
+  await connect(page, github);
+  github.goOffline();
+  await page.clock.install();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  github.goOnline();
+  await page.clock.runFor(31_000);
+  await expect(page.getByRole('link', { name: 'Folder', exact: true })).toBeVisible();
+});
+
 test('settings saved before showHidden existed still connect with the default', async ({ page }) => {
   const github = new StandInGitHub();
   await connect(page, github);

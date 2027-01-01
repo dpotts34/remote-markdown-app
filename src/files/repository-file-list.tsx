@@ -52,6 +52,16 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
     return () => { active = false; };
   }, [settings.repo, settings.branch, initialFiles, attempt]);
 
+  useEffect(() => {
+    if (!failed) return;
+    addEventListener('remote-markdown-online', reload);
+    addEventListener('online', reload);
+    return () => {
+      removeEventListener('remote-markdown-online', reload);
+      removeEventListener('online', reload);
+    };
+  }, [failed]);
+
   if (failed) {
     return <>
       <main class="panel loading-panel">
