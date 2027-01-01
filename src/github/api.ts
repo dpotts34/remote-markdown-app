@@ -170,6 +170,27 @@ export async function getBranchHead(repo: string, branch: string, token: string,
     : { sha: result.data!.object.sha, etag: result.etag, unchanged: false };
 }
 
+const DATES_PER_REQUEST = 50;
+
+/** When each path last changed on the branch. GitHub's file list has no dates, and only its GraphQL API answers for many files at once. */
+export async function getLastCommitDates(repo: string, branch: string, paths: string[], token: string): Promise<string[]> {
+  const [owner, name] = repo.split('/');
+  const requests: Array<Promise<string[]>> = [];
+  for (let start = 0; start < paths.length; start += DATES_PER_REQUEST) {
+    const batch = paths.slice(start, start + DATES_PER_REQUEST);
+    const query = `query($owner:String!,$name:String!,$branch:String!,${batch.map((_, index) => `$p${index}:String!`).join()}){repository(owner:$owner,name:$name){ref(qualifiedName:$branch){target{... on Commit{${
+      batch.map((_, index) => `p${index}:history(first:1,path:$p${index}){nodes{committedDate}}`).join(' ')}}}}}}`;
+    const variables = { owner, name, branch: `refs/heads/${branch}`, ...Object.fromEntries(batch.map((path, index) => [`p${index}`, path])) };
+    requests.push(github<{ data?: { repository?: { ref?: { target: Record<string, { nodes: Array<{ committedDate: string }> }> } | null } | null } }>('/graphql', token, 'POST', { query, variables }).then(result => {
+      // GraphQL reports failures in a normal reply.
+      const commit = result.data?.repository?.ref?.target;
+      if (!commit) throw new GitHubError(200, 'GitHub sent no dates.');
+      return batch.map((_, index) => commit[`p${index}`]?.nodes[0]?.committedDate ?? '');
+    }));
+  }
+  return (await Promise.all(requests)).flat();
+}
+
 function decodeBase64Bytes(content: string): Uint8Array {
   const binary = atob(content.replaceAll(String.fromCharCode(10), '').replaceAll(String.fromCharCode(13), ''));
   return Uint8Array.from(binary, character => character.charCodeAt(0));

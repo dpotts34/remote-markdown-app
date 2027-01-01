@@ -11,7 +11,7 @@ test('a new note starts in its folder and is saved once without fetching its con
   const github = await connected(page);
   await page.getByRole('link', { name: 'Folder', exact: true }).click();
   await page.getByRole('button', { name: 'New note' }).click();
-  await expect(page.getByLabel('Folder')).toHaveValue('Folder');
+  await expect(page.getByLabel('Folder', { exact: true })).toHaveText('Notes repo / Folder');
   await page.getByLabel('Title').fill('Field notes');
   await page.getByRole('button', { name: 'Create note' }).click();
   await expect(page.getByLabel('Note text')).toHaveValue('');
@@ -178,7 +178,7 @@ test('a folder-qualified faded link creates its target folder and note', async (
   await page.getByRole('link', { name: 'Read me' }).click();
   await page.getByRole('link', { name: 'Missing folder/New note' }).click();
   await page.getByRole('button', { name: 'Create note' }).click();
-  await expect(page.getByLabel('Folder')).toHaveValue('Folder/Missing folder');
+  await expect(page.getByLabel('Folder', { exact: true })).toHaveText('Notes repo / Folder / Missing folder');
   await expect(page.getByLabel('Title')).toHaveValue('New note');
   await page.getByRole('button', { name: 'Create note' }).click();
   await page.getByLabel('Note text').fill('followed the link');
@@ -198,7 +198,7 @@ test('a search started from a folder suggests that folder, and a missing attachm
   await page.getByRole('link', { name: 'Folder', exact: true }).click();
   await page.getByLabel('Find a note').fill('does not exist');
   await page.getByRole('button', { name: 'New note' }).click();
-  await expect(page.getByLabel('Folder')).toHaveValue('Folder');
+  await expect(page.getByLabel('Folder', { exact: true })).toHaveText('Notes repo / Folder');
   await page.goto('/#/note/Folder%2FRead%20me.md');
   await page.getByRole('link', { name: 'missing-image.png' }).click();
   await expect(page.getByRole('button', { name: 'Create note' })).toHaveCount(0);
@@ -246,7 +246,7 @@ test('faded links suggest a folder near the note they are in', async ({ page }) 
     await page.goto('/#/note/Area%2FArea%2FCurrent.md');
     await page.getByRole('link', { name: link, exact: true }).click();
     await page.getByRole('button', { name: 'Create note' }).click();
-    await expect(page.getByLabel('Folder')).toHaveValue(folder);
+    await expect(page.getByLabel('Folder', { exact: true })).toHaveText(`Notes repo / ${folder.replaceAll('/', ' / ')}`);
     await expect(page.getByLabel('Title')).toHaveValue(title);
     await page.getByRole('button', { name: 'Back' }).click();
     await expect(page.getByRole('heading', { name: 'Current' })).toBeVisible();
@@ -289,4 +289,34 @@ test('renaming a draft cannot replace another draft', async ({ page }) => {
   await page.goto('/#/folder/Folder');
   await page.getByRole('link', { name: 'Second Draft' }).click();
   await expect(page.getByLabel('Note text')).toHaveValue('second text');
+});
+
+test('the folder for a new note is chosen by walking through the folders', async ({ page }) => {
+  const github = await connected(page, new StandInGitHub({ files: new Map([
+    ['Area/Projects/Garden/Plan.md', 'x'], ['Area/Topics/Known.md', 'x'], ['Other/Note.md', 'x'], ['.hidden/Secret.md', 'x'],
+  ]) }));
+  await page.getByRole('link', { name: 'Other', exact: true }).click();
+  await page.getByRole('button', { name: 'New note' }).click();
+  await page.getByLabel('Title').fill('Beds');
+  const chosen = page.getByLabel('Folder', { exact: true });
+  const inside = page.getByRole('list', { name: 'Folders inside' });
+  await expect(chosen).toHaveText('Notes repo / Other');
+  await expect(inside).toHaveCount(0);
+  await page.getByRole('button', { name: 'Change' }).click();
+  await expect(page.getByText('No folders inside this one.')).toBeVisible();
+  await chosen.getByRole('link', { name: 'Notes repo' }).click();
+  await expect(inside.getByRole('button')).toHaveText([/Area/, /Other/]);
+  await inside.getByRole('button', { name: 'Area' }).click();
+  await expect(inside.getByRole('button')).toHaveText([/Projects/, /Topics/]);
+  await inside.getByRole('button', { name: 'Projects' }).click();
+  await inside.getByRole('button', { name: 'Garden' }).click();
+  await chosen.getByRole('link', { name: 'Projects' }).click();
+  await expect(chosen).toHaveText('Notes repo / Area / Projects');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(inside).toHaveCount(0);
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await page.getByLabel('Note text').fill('carrots');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.markdown-body')).toContainText('carrots');
+  expect(github.files.get('Area/Projects/Beds.md')).toBe('carrots');
 });

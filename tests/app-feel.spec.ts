@@ -133,7 +133,7 @@ test('going offline and online preserves setup values', async ({ page, context }
   await expect(token).toHaveValue('fixture-token');
 });
 
-test('updates wait for old pages, load removed old chunks, and start the clean new build next time', async ({ browser }) => {
+test('an update waits while a note is being edited, then replaces the open app by itself', async ({ browser }) => {
   test.setTimeout(90_000);
   const projectRoot = process.cwd();
   const temporaryRoot = await mkdtemp(join(tmpdir(), 'remote-markdown-upgrade-'));
@@ -208,10 +208,24 @@ test('updates wait for old pages, load removed old chunks, and start the clean n
 
     context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, serviceWorkers: 'allow' });
     const oldPage = await context.newPage();
+    // The stand-in can't answer a page that a service worker controls, so this page works from its draft alone.
+    await oldPage.addInitScript(() => {
+      const original = window.fetch.bind(window);
+      window.fetch = (input, init) => String(input).startsWith('https://api.github.com') ? Promise.reject(new TypeError('Load failed')) : original(input, init);
+    });
     await oldPage.goto(appUrl);
+    await oldPage.evaluate(({ repo, token }) => {
+      localStorage.setItem('remote-markdown-settings', JSON.stringify({ repo, token, branch: 'main' }));
+      const key = `remote-markdown-draft:${encodeURIComponent(repo)}:${encodeURIComponent('Folder/Read me.md')}`;
+      localStorage.setItem(key, JSON.stringify({ repo, path: 'Folder/Read me.md', text: 'started', sha: 'abc' }));
+      localStorage.setItem(`${key}:base`, JSON.stringify({ sha: 'abc', text: 'original' }));
+    }, { repo: DEFAULT_REPO, token: FIXTURE_TOKEN });
     await oldPage.evaluate(async () => { await navigator.serviceWorker.ready; });
+    await oldPage.goto(`${appUrl}#/note/${encodeURIComponent('Folder/Read me.md')}`);
     await oldPage.reload();
     await expect.poll(() => oldPage.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+    await oldPage.getByRole('button', { name: 'Edit' }).click();
+    await oldPage.getByLabel('Note text').fill('still typing');
 
     const oldChunks = (await readdir(join(v1Directory, 'assets'))).filter(file => file.startsWith('release-probe-'));
     expect(oldChunks).toHaveLength(1);
@@ -234,7 +248,8 @@ test('updates wait for old pages, load removed old chunks, and start the clean n
     expect(oldCacheNames).toHaveLength(1);
 
     activeDirectory = v2Directory;
-    await oldPage.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update(); });
+    const shownAgain = () => oldPage.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await shownAgain();
     await expect.poll(() => oldPage.evaluate(async () => Boolean((await navigator.serviceWorker.getRegistration())?.waiting))).toBe(true);
     const loadedOldChunk = await oldPage.evaluate(async () => {
       const browserWindow = window as unknown as Window & { loadReleaseProbe: () => Promise<{ releaseProbe: string }> };
@@ -243,14 +258,25 @@ test('updates wait for old pages, load removed old chunks, and start the clean n
     expect(loadedOldChunk).toBe('old-only-chunk');
     expect(v2Requests).not.toContain(oldChunkUrl);
 
-    await oldPage.close();
-    const observer = await context.newPage();
-    await observer.goto(`${origin}/`);
-    await expect.poll(() => observer.evaluate(async (oldCacheName) => {
-      const registration = await navigator.serviceWorker.getRegistration('/remote-markdown-app/');
+    await shownAgain();
+    await expect(oldPage.getByLabel('Note text')).toHaveValue('still typing');
+
+    const marker = (target: Page) => target.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--release-test-marker').trim());
+    await oldPage.getByRole('button', { name: 'Preview' }).click();
+    await expect(oldPage.locator('.markdown-body')).toContainText('still typing');
+    expect(await marker(oldPage)).toBe('');
+    await shownAgain();
+    await expect.poll(() => marker(oldPage).catch(() => '')).toBe('v2');
+    await expect(oldPage.locator('.markdown-body')).toContainText('still typing');
+    await expect(oldPage.getByText(/Your draft is safe/)).toBeVisible();
+    await oldPage.getByRole('button', { name: 'Back' }).click();
+    await oldPage.getByRole('link', { name: 'Folder', exact: true }).click();
+    await expect(oldPage.getByRole('link', { name: 'Read me Draft' })).toBeVisible();
+    await expect.poll(() => oldPage.evaluate(async oldCacheName => {
       const names = await caches.keys();
-      return !registration?.waiting && names.length === 1 && !names.includes(oldCacheName);
+      return names.length === 1 && !names.includes(oldCacheName);
     }, oldCacheNames[0])).toBe(true);
+    await oldPage.close();
 
     await context.setOffline(true);
     const newPage = await context.newPage();

@@ -4,6 +4,7 @@ The app reads and saves notes through GitHub's REST API straight from the phone.
 
 ## Consequences
 
+- GitHub's file list has no dates, so sorting by last edit asks GitHub's GraphQL API for them. Everything else uses REST.
 - The app shows only what has been pushed to GitHub, so unpushed changes on a computer are invisible to it.
 - Every save is a commit.
 - The access token lives on the phone.

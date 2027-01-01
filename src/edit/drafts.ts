@@ -105,6 +105,10 @@ export function isDraftStored(repo: string, path: string): boolean {
   return !unstoredDrafts.has(key(repo, path));
 }
 
+export function hasUnstoredDrafts(): boolean {
+  return unstoredDrafts.size > 0;
+}
+
 function storeDraft(draftKey: string, draft: NoteDraft): boolean {
   try {
     const previous = readStored(draft.repo, draft.path);

@@ -211,3 +211,49 @@ test('folders and search stay responsive across 3,000 notes', async ({ page }) =
   const lastResult = page.locator('.search-results li').last();
   expect((await moreResults.boundingBox())!.y).toBeGreaterThan((await lastResult.boundingBox())!.y);
 });
+
+test('notes can be sorted by last edit, and the choice is kept', async ({ page }) => {
+  const github = new StandInGitHub({ files: new Map([
+    ['Area/Alpha.md', 'a'], ['Area/Beta.md', 'b'], ['Area/Gamma.md', 'c'], ['Area/Sub/Deep.md', 'd'],
+  ]) });
+  github.editedAt.set('Area/Beta.md', '2024-03-05T12:00:00Z');
+  github.editedAt.set('Area/Gamma.md', '2025-06-07T12:00:00Z');
+  await connected(page, github);
+  await page.getByRole('link', { name: 'Area', exact: true }).click();
+  const rows = page.locator('.file-list li');
+  await expect(rows).toHaveText([/Sub/, /Alpha/, /Beta/, /Gamma/]);
+  expect(github.requests.some(request => request.path === '/graphql')).toBe(false);
+  await page.getByLabel('Sort by').selectOption('Last edited');
+  await expect(rows).toHaveText([/Sub/, /Gamma.*2025/, /Beta.*2024/, /Alpha.*2020/]);
+
+  await page.getByRole('link', { name: /Alpha/ }).click();
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Note text').fill('newer');
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(rows).toHaveText([/Sub/, /Gamma/, /Beta/, /AlphaDraft/]);
+  await page.getByRole('link', { name: /Alpha/ }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(rows).toHaveText([/Sub/, /Alpha.*Today/, /Gamma/, /Beta/]);
+  expect(github.requests.filter(request => request.path === '/graphql')).toHaveLength(1);
+
+  github.editedAt.set('Area/Alpha.md', '2026-01-02T12:00:00Z');
+  await page.reload();
+  await expect(rows).toHaveText([/Sub/, /Alpha/, /Gamma/, /Beta/]);
+  await page.getByLabel('Sort by').selectOption('Name');
+  await expect(rows).toHaveText([/Sub/, /Alpha/, /Beta/, /Gamma/]);
+});
+
+test('without edit dates the notes are sorted by name, and a refresh tries again', async ({ page }) => {
+  const github = new StandInGitHub({ files: new Map([['Alpha.md', 'a'], ['Beta.md', 'b']]) });
+  github.editedAt.set('Beta.md', '2024-03-05T12:00:00Z');
+  await connected(page, github);
+  github.failNextDates();
+  await page.getByLabel('Sort by').selectOption('Last edited');
+  await expect(page.getByText(/could not get the edit dates/i)).toBeVisible();
+  await expect(page.locator('.file-list li')).toHaveText([/Alpha/, /Beta/]);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.locator('.file-list li')).toHaveText([/Beta/, /Alpha/]);
+  await expect(page.getByText(/could not get the edit dates/i)).toHaveCount(0);
+});

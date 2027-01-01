@@ -46,7 +46,7 @@ export function SessionScreen({ initialRepo, onConnected, tokenOnly = false, onC
       const current = readSettings();
       const settings: SavedSettings = tokenOnly && current
         ? { ...current, token: token.trim(), branch: info.default_branch }
-        : { repo: target, token: token.trim(), branch: info.default_branch, showHidden: current?.showHidden ?? false };
+        : { repo: target, token: token.trim(), branch: info.default_branch, showHidden: current?.showHidden ?? false, sort: current?.sort ?? 'name' };
       saveSettings(settings);
       onConnected(settings, result);
     } catch (error) {

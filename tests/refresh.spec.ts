@@ -74,8 +74,7 @@ test('checks again when visible and on the minute, but stays quiet while hidden'
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  await expect(page.getByText('Changes available')).toBeVisible();
-  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.getByRole('button', { name: 'Changes available' }).click();
   await expect(page.getByText('Changes available')).toHaveCount(0);
   github.changeFromElsewhere('Folder/Read me.md', '# Minute update');
   await page.clock.fastForward(60_000);

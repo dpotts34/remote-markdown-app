@@ -1,5 +1,6 @@
 import { createContext, type ComponentChildren } from 'preact';
 import { useContext, useEffect, useRef, useState } from 'preact/hooks';
+import { recordEdit } from './edit-dates';
 import { titleOf } from './paths';
 import { loadFileList, type RepoEntry } from './file-list';
 import { checkForChanges, type ChangeCheck } from './change-checker';
@@ -80,6 +81,7 @@ export function RepositoryFileList({ settings, initialFiles, retrySignal, childr
   }
 
   const recordSave: UpdateFileSha = (path, sha, commit) => {
+    if (commit) recordEdit(settings.repo, path, sha);
     setFiles(current => {
       if (!current) return current;
       const existing = current.findIndex(file => file.path === path);

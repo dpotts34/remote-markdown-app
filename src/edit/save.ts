@@ -23,6 +23,10 @@ function saveKey(repo: string, path: string): string {
   return `${encodeURIComponent(repo)}:${encodeURIComponent(path)}`;
 }
 
+export function isSaving(): boolean {
+  return runningSaves.size > 0;
+}
+
 export async function waitForRunningSave(repo: string, path: string): Promise<void> {
   await runningSaves.get(saveKey(repo, path))?.then(() => undefined, () => undefined);
 }

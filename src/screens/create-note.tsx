@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { UpdateFileSha } from '../edit/save';
-import { isHidden, type RepoEntry } from '../files/file-list';
+import { childrenOf, type RepoEntry } from '../files/file-list';
 import { titleOf } from '../files/paths';
 import { createDraft, saveNewDraft, titleProblem, type CreateSaveResult } from '../edit/create-note';
 import { isNewNote, readDraft, removeDraft, writeDraft } from '../edit/drafts';
 import { DiscardDraftDialog } from './confirm-dialog';
+import { FolderPath } from './folder-path';
 import { failureMessage } from '../session/failures';
 import type { SavedSettings } from '../session/settings';
 
@@ -25,6 +26,7 @@ function nameTaken(files: RepoEntry[], path: string): boolean {
 
 export function CreateNoteScreen({ settings, files, currentFiles, folder: initialFolder, title: initialTitle, onBack, onSaved }: Props) {
   const [folder, setFolder] = useState(initialFolder);
+  const [choosingFolder, setChoosingFolder] = useState(false);
   const [title, setTitle] = useState(initialTitle ?? '');
   const savedDraft = initialTitle ? readDraft(settings.repo, `${initialFolder ? `${initialFolder}/` : ''}${initialTitle}.md`) : null;
   const existingDraft = savedDraft && isNewNote(savedDraft) ? savedDraft : null;
@@ -42,8 +44,7 @@ export function CreateNoteScreen({ settings, files, currentFiles, folder: initia
     if (focusEditor.current) editor.current?.focus();
     focusEditor.current = false;
   }, [draftPath]);
-  const allFolders = [...new Set(['', initialFolder, ...files.filter(file => file.type === 'tree' && (settings.showHidden || !isHidden(file.path))).map(file => file.path)])];
-  const folders = [initialFolder, ...allFolders.filter(value => value !== initialFolder).sort((a, b) => a.localeCompare(b))];
+  const subfolders = choosingFolder ? childrenOf(files, folder, settings.showHidden).filter(item => item.type === 'tree') : [];
   const problem = titleProblem(title);
   const targetPath = `${folder ? `${folder}/` : ''}${title}.md`;
   const duplicateDraft = !problem && readDraft(settings.repo, targetPath) !== null;
@@ -122,10 +123,16 @@ export function CreateNoteScreen({ settings, files, currentFiles, folder: initia
 
   return <main class="panel note-panel">
     <header class="screen-header note-header"><button class="back-button" onClick={onBack} aria-label="Back">‹</button><h1>New note</h1></header>
-    <label class="create-folder-label" for="create-folder">Folder</label>
-    <select id="create-folder" aria-label="Folder" value={folder} onChange={event => setFolder((event.currentTarget as HTMLSelectElement).value)}>
-      {folders.map(value => <option value={value}>{value || 'Notes repo'}</option>)}
-    </select>
+    <div class="create-folder">
+      <span class="create-folder-label">Folder</span>
+      <button type="button" class="secondary-button" aria-expanded={choosingFolder} onClick={() => setChoosingFolder(!choosingFolder)}>{choosingFolder ? 'Done' : 'Change'}</button>
+      <FolderPath path={folder} label="Folder" onOpen={target => { setFolder(target); setChoosingFolder(true); }} />
+    </div>
+    {choosingFolder && (subfolders.length
+      ? <ul class="file-list folder-choices" aria-label="Folders inside">{subfolders.map(item => <li key={item.path}>
+        <button type="button" onClick={() => setFolder(item.path)}><span class="file-icon" aria-hidden="true">▰</span><span>{item.name}</span><span class="chevron" aria-hidden="true">›</span></button>
+      </li>)}</ul>
+      : <p class="small-note">No folders inside this one.</p>)}
     <label class="create-title-label" for="create-title">Title<input id="create-title" aria-label="Title" value={title} onInput={event => setTitle((event.currentTarget as HTMLInputElement).value)} /></label>
     {!title && <p class="small-note">Enter a title before creating a note.</p>}
     {problem && title && <p role="alert" class="error">{problem}</p>}

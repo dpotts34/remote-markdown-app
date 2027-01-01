@@ -1,10 +1,30 @@
-const positions = new Map<string, number>();
+const POSITIONS_KEY = 'remote-markdown-scroll';
+const positions = readKeptPositions();
 const ENTRY_KEY = 'remoteMarkdownEntry';
 const ENTRY_DEPTH = 'remoteMarkdownDepth';
 let serial = 0;
 let activeKey = '';
 let activeDepth = 0;
 let recordingPaused = true;
+
+function readKeptPositions(): Map<string, number> {
+  try {
+    const kept = sessionStorage.getItem(POSITIONS_KEY);
+    sessionStorage.removeItem(POSITIONS_KEY);
+    return new Map(kept ? JSON.parse(kept) as Array<[string, number]> : []);
+  } catch {
+    return new Map();
+  }
+}
+
+/** Hands the scroll positions to the next page load. */
+export function keepScrollPositions(): void {
+  try {
+    sessionStorage.setItem(POSITIONS_KEY, JSON.stringify([...positions]));
+  } catch {
+    // Without storage, the reloaded page starts at the top.
+  }
+}
 
 function stateObject(): Record<string, unknown> {
   return history.state && typeof history.state === 'object' ? history.state as Record<string, unknown> : {};

@@ -285,7 +285,9 @@ test('a first save that never arrives says it could not save', async ({ page }) 
 test('a note may share its name with a folder, and hidden folders stay out of the list', async ({ page }) => {
   await open(page, [[PATH, ORIGINAL], ['.hidden/x.md', 'x']]);
   await page.goto('/#/create/');
-  await expect(page.getByLabel('Folder').locator('option', { hasText: '.hidden' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Change' }).click();
+  await expect(page.getByRole('button', { name: 'Area' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '.hidden' })).toHaveCount(0);
   await page.getByLabel('Title').fill('Area');
   await expect(page.getByRole('button', { name: 'Create note' })).toBeEnabled();
 });

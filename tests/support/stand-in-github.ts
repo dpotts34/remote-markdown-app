@@ -102,6 +102,8 @@ export class StandInGitHub {
   readonly repo: string;
   readonly token: string;
   readonly files: Map<string, BlobContent>;
+  /** When files were last committed. Others get an old date. */
+  readonly editedAt = new Map<string, string>();
   lastFailure = '';
   readonly requests: Array<{ method: string; path: string; headers: Record<string, string>; status: number }> = [];
   readonly commits: Array<{ path: string; message: string; content: string }> = [];
@@ -120,6 +122,7 @@ export class StandInGitHub {
   private tokenExpired = false;
   private nextLimit: { kind: 'hourly' | 'short'; seconds: number } | null = null;
   private neverReplyAfterSave = false;
+  private nextDatesFailure = false;
   private readonly truncated: boolean;
 
   constructor(options: Options = {}) {
@@ -189,6 +192,10 @@ export class StandInGitHub {
 
   neverReplyToNextSave(): void {
     this.neverReplyAfterSave = true;
+  }
+
+  failNextDates(): void {
+    this.nextDatesFailure = true;
   }
 
   denyWrites(): void {
@@ -286,6 +293,20 @@ export class StandInGitHub {
     }
 
     const url = requestUrl;
+    if (url.pathname === '/graphql') {
+      const { query, variables } = request.postDataJSON() as { query: string; variables: Record<string, string> };
+      if (this.nextDatesFailure || `${variables.owner}/${variables.name}` !== this.repo) {
+        this.nextDatesFailure = false;
+        await fulfill({ json: { data: { repository: null }, errors: [{ type: 'NOT_FOUND', message: 'Could not resolve to a Repository.' }] } });
+        return;
+      }
+      const target = Object.fromEntries([...query.matchAll(/(p\d+):history\(first:1,path:\$\1\)/g)].map(([, name]) => {
+        const path = variables[name];
+        return [name, { nodes: this.files.has(path) ? [{ committedDate: this.editedAt.get(path) ?? '2020-01-01T00:00:00Z' }] : [] }];
+      }));
+      await fulfill({ json: { data: { repository: { ref: { target } } } } });
+      return;
+    }
     const prefix = `/repos/${this.repo}`;
     if (!url.pathname.startsWith(`${prefix}/`) && url.pathname !== prefix) {
       this.lastFailure = 'Not Found';

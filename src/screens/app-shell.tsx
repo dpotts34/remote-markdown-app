@@ -61,10 +61,10 @@ function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }
           dispatchEvent(new HashChangeEvent('hashchange'));
         }} />;
     }
-    return <SearchScreen files={files} draftPaths={draftPaths} showHidden={settings.showHidden}
+    return <SearchScreen files={files} draftPaths={draftPaths} settings={settings}
       query={route.screen === 'search' ? route.query : ''}
       folder={route.screen === 'search' ? route.folder : route.screen === 'folder' ? route.path : ''}
-      onHiddenChange={showHidden => onSettings({ ...settings, showHidden })}
+      onSettings={onSettings}
       onQueryChange={onQueryChange}
       onCreate={folder => routeToCreate(folder)}
       onOpen={(path, isFolder) => {

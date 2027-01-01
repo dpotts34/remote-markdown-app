@@ -2,6 +2,7 @@ import { isNote } from '../files/file-kind';
 import { folderOf, titleOf } from '../files/paths';
 import { useLayoutEffect, useState } from 'preact/hooks';
 import { isHidden, type RepoEntry } from '../files/file-list';
+import type { SavedSettings } from '../session/settings';
 import { FolderScreen } from './folder';
 import { hrefForFile, routeTo } from '../routes/router';
 import { INITIAL_VISIBLE_ROWS, readVisibleRows, saveVisibleRows } from '../routes/list-depth';
@@ -11,15 +12,16 @@ interface Props {
   files: RepoEntry[];
   query: string;
   folder: string;
-  showHidden: boolean;
-  onHiddenChange(showHidden: boolean): void;
+  settings: SavedSettings;
+  onSettings(settings: SavedSettings): void;
   onQueryChange(query: string): void;
   onOpen(path: string, isFolder: boolean): void;
   onCreate(path: string): void;
   draftPaths: Set<string>;
 }
 
-export function SearchScreen({ files, query, folder, showHidden, onHiddenChange, onQueryChange, onOpen, onCreate, draftPaths }: Props) {
+export function SearchScreen({ files, query, folder, settings, onSettings, onQueryChange, onOpen, onCreate, draftPaths }: Props) {
+  const { showHidden } = settings;
   const [visibleCount, setVisibleCount] = useState(readVisibleRows);
   useLayoutEffect(() => {
     setVisibleCount(readVisibleRows());
@@ -43,7 +45,7 @@ export function SearchScreen({ files, query, folder, showHidden, onHiddenChange,
   return <main class="panel browse-panel">
     {query.trim() && <header class="screen-header"><div><div class="eyebrow">NOTES REPO</div><h1>Search notes</h1></div></header>}
     <label class="search-label">Find a note<input type="search" aria-label="Find a note" value={query} onInput={event => onQueryChange((event.currentTarget as HTMLInputElement).value)} /></label>
-    <label class="hidden-toggle"><input type="checkbox" checked={showHidden} onChange={event => onHiddenChange((event.currentTarget as HTMLInputElement).checked)} /> Show hidden files and folders</label>
+    <label class="hidden-toggle"><input type="checkbox" checked={showHidden} onChange={event => onSettings({ ...settings, showHidden: (event.currentTarget as HTMLInputElement).checked })} /> Show hidden files and folders</label>
     {query.trim() ? matches.length
       ? <>
         <ul class="file-list search-results">{matches.slice(0, visibleCount).map(file => {
@@ -58,6 +60,6 @@ export function SearchScreen({ files, query, folder, showHidden, onHiddenChange,
         })}>Show more results</button>}
       </>
       : <><p class="empty-state">No matching notes.</p><button class="secondary-button" onClick={() => onCreate(folder)}>New note</button></>
-      : <FolderScreen files={files} path={folder} showHidden={showHidden} onOpen={onOpen} onBack={path => routeTo('folder', path)} onCreate={onCreate} draftPaths={draftPaths} />}
+      : <FolderScreen files={files} path={folder} settings={settings} onSettings={onSettings} onOpen={onOpen} onBack={path => routeTo('folder', path)} onCreate={onCreate} draftPaths={draftPaths} />}
   </main>;
 }

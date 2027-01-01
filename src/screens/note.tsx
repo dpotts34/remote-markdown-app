@@ -372,10 +372,12 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
   if (state.status === 'loading') return <main class="panel loading-panel"><p>Opening {kind}…</p></main>;
   if (state.status !== 'ready') {
     return <main class="panel note-panel">
-      <header class="screen-header note-header">
-        <button class="back-button" onClick={onBack} aria-label="Back">‹</button>
+      <header class="note-header">
+        <div class="note-toolbar">
+          <button class="back-button" onClick={onBack} aria-label="Back">‹</button>
+          <RefreshControls />
+        </div>
         <h1>{title}</h1>
-        <RefreshControls />
       </header>
       <RefreshMessages />
       <p role="alert" class="error">{state.status === 'missing'
@@ -386,10 +388,13 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
   }
 
   return <main class={`panel note-panel${!editing && draft ? ' has-tick-save-bar' : ''}`}>
-    <header class="screen-header note-header">
-      <button class="back-button" onClick={onBack} aria-label="Back">‹</button>
+    <header class="note-header">
+      <div class="note-toolbar">
+        <button class="back-button" onClick={onBack} aria-label="Back">‹</button>
+        <RefreshControls />
+        {!editing && !draft?.conflict && <button onClick={() => { setEditing(true); setMessage(''); }} disabled={saving}>Edit</button>}
+      </div>
       <h1>{title}</h1>
-      <RefreshControls />
     </header>
     <RefreshMessages />
     {draft && !isDraftStored(settings.repo, path) && <p role="alert" class="error">Could not keep this draft on your phone. Free storage space or check browser storage settings.</p>}
@@ -411,10 +416,9 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
       <textarea ref={editor} id="note-text" aria-label={textLabel} value={displayText.replace(/\r\n?/g, '\n')} onInput={event => persist(event.currentTarget.value)} />
       {message && <p role="status">{message}</p>}
     </> : <>
-      <div class="note-actions">
-        <button onClick={() => { setEditing(true); setMessage(''); }} disabled={saving}>Edit</button>
-        {draft && !deleted && <button class="secondary-button" onClick={() => setConfirmDiscard(true)} disabled={saving}>Discard draft</button>}
-      </div>
+      {draft && !deleted && <div class="note-actions">
+        <button class="secondary-button" onClick={() => setConfirmDiscard(true)} disabled={saving}>Discard draft</button>
+      </div>}
       {deleted && <div class="deleted-actions">
         <button onClick={() => void saveDeletedAsNew()} disabled={saving}>Save draft as new note</button>
         <button class="secondary-button" onClick={() => setConfirmDiscard(true)} disabled={saving}>Discard draft</button>

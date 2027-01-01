@@ -42,6 +42,9 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('remote-markdown-app-') && key !== CACHE).map(key => caches.delete(key)))));
 });
+self.addEventListener('message', event => {
+  if (event.data === 'activate') self.skipWaiting();
+});
 self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
