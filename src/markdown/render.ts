@@ -6,7 +6,9 @@ import { wikilinks } from './wikilinks';
 import { embedPlaceholders } from './embed-placeholders';
 import { noteLinks } from './note-links';
 import { callouts } from './callouts';
-import { obsidianInline } from './obsidian-inline';
+import { highlights } from './highlights';
+import { tags } from './tags';
+import { comments } from './comments';
 import { headingAnchors } from './heading-anchors';
 import { taskSourceLines } from './task-source-lines';
 
@@ -18,11 +20,11 @@ export interface MarkdownEnricher {
 
 function createMarkdown(enrichers: MarkdownEnricher[] = []): MarkdownIt {
   const markdown = new MarkdownIt({ html: false, linkify: true, breaks: false }).use(taskLists, { enabled: false });
-  markdown.use(embedPlaceholders).use(wikilinks).use(noteLinks).use(callouts).use(obsidianInline).use(headingAnchors).use(taskSourceLines);
+  markdown.use(embedPlaceholders).use(wikilinks).use(noteLinks).use(callouts).use(highlights).use(tags).use(comments).use(headingAnchors).use(taskSourceLines);
   markdown.disable('image');
   markdown.validateLink = value => {
-    const relative = value.startsWith('./') || value.startsWith('../');
-    if (relative && value.split('#', 1)[0].toLowerCase().endsWith('.md')) return true;
+    const pathname = value.split(/[?#]/, 1)[0];
+    if (!value.startsWith('/') && !value.includes(':') && pathname.toLowerCase().endsWith('.md')) return true;
     try {
       const link = new URL(value, location.href);
       return ['http:', 'https:', 'mailto:'].includes(link.protocol) && /^(https?:\/\/|mailto:)/i.test(value);
@@ -45,14 +47,37 @@ function createMarkdown(enrichers: MarkdownEnricher[] = []): MarkdownIt {
 function propertiesBlock(source: string): { source: string; properties: string; lineOffset: number } {
   const match = /^---\s*\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n|$)/.exec(source);
   if (!match) return { source, properties: '', lineOffset: 0 };
-  const values: string[] = [];
-  for (const line of match[1].split(/\r?\n/)) {
-    const item = /^([\w.-]+):\s*(.*)$/.exec(line);
-    if (!item) continue;
-    const value = item[2].replace(/^['"]|['"]$/g, '').trim();
-    values.push(`<dt>${escapeHtml(item[1])}</dt><dd>${escapeHtml(value)}</dd>`);
+  const raw = match[1];
+  const properties = parseProperties(raw);
+  const content = properties
+    ? `<dl>${properties.map(([key, values]) => `<dt>${escapeHtml(key)}</dt><dd>${escapeHtml(values.join(', '))}</dd>`).join('')}</dl>`
+    : `<pre>${escapeHtml(raw)}</pre>`;
+  return {
+    source: source.slice(match[0].length),
+    properties: `<details class="markdown-properties"><summary>Properties</summary>${content}</details>`,
+    lineOffset: match[0].split(/\r?\n/).length - 1,
+  };
+}
+
+function parseProperties(raw: string): Array<[string, string[]]> | null {
+  const properties: Array<[string, string[]]> = [];
+  let current: [string, string[]] | undefined;
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const listItem = /^\s+-\s+(.+)$/.exec(line);
+    if (listItem) {
+      if (!current || current[1].length) return null;
+      current[1].push(listItem[1].trim());
+      continue;
+    }
+    const item = /^([\w.-]+):(?:\s*(.*))?$/.exec(line);
+    if (!item) return null;
+    const value = (item[2] ?? '').trim();
+    if ((value.startsWith('[') && !value.endsWith(']')) || (value.startsWith('{') && !value.endsWith('}'))) return null;
+    current = [item[1], value ? [value.replace(/^['"]|['"]$/g, '')] : []];
+    properties.push(current);
   }
-  return { source: source.slice(match[0].length), properties: values.length ? `<details class="markdown-properties"><summary>Properties</summary><dl>${values.join('')}</dl></details>` : '', lineOffset: match[0].split(/\r?\n/).length - 1 };
+  return properties;
 }
 
 function escapeHtml(value: string): string {

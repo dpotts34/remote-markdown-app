@@ -27,8 +27,11 @@ export function callouts(md: MarkdownIt): void {
     const token = tokens[index];
     if (!token.attrGet('class')?.includes('markdown-callout')) return '<blockquote>';
     const fold = token.attrGet('data-callout-fold');
+    const type = `<span class="callout-type">${md.utils.escapeHtml(token.attrGet('data-callout-type') ?? '')}</span>`;
+    const title = `<span class="callout-title">${md.utils.escapeHtml(token.attrGet('data-callout-title') ?? '')}</span>`;
+    if (!fold) return `<aside class="${token.attrGet('class')}"><div class="callout-heading">${type}${title}</div><div class="markdown-callout-content">`;
     const open = fold === '+' ? ' open' : '';
-    return `<aside class="${token.attrGet('class')}"><details${open}><summary><span class="callout-type">${md.utils.escapeHtml(token.attrGet('data-callout-type') ?? '')}</span><span class="callout-title">${md.utils.escapeHtml(token.attrGet('data-callout-title') ?? '')}</span></summary><div class="markdown-callout-content">`;
+    return `<aside class="${token.attrGet('class')}"><details${open}><summary>${type}${title}</summary><div class="markdown-callout-content">`;
   };
   md.renderer.rules.blockquote_close = (tokens, index, _options, _renderer) => {
     let depth = 0;
@@ -40,7 +43,7 @@ export function callouts(md: MarkdownIt): void {
         depth--;
       }
     }
-    if (open?.attrGet('class')?.includes('markdown-callout')) return '</div></details></aside>';
+    if (open?.attrGet('class')?.includes('markdown-callout')) return open.attrGet('data-callout-fold') ? '</div></details></aside>' : '</div></aside>';
     return '</blockquote>';
   };
 }
