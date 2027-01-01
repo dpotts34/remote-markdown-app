@@ -10,7 +10,7 @@ export type SaveResult =
   | { type: 'rejected' }
   | { type: 'failed' };
 
-export type UpdateFileSha = (path: string, sha: string) => void;
+export type UpdateFileSha = (path: string, sha: string, commit?: { sha: string; parentSha: string }) => void;
 
 const runningSaves = new Map<string, Promise<SaveResult>>();
 
@@ -36,8 +36,8 @@ export function saveDraft(draft: NoteDraft, token: string, updateFileSha: Update
   return result;
 }
 
-function saved(draft: NoteDraft, text: string, sha: string, sentText: string, updateFileSha: UpdateFileSha): SaveResult {
-  updateFileSha(draft.path, sha);
+function saved(draft: NoteDraft, text: string, sha: string, sentText: string, updateFileSha: UpdateFileSha, commit?: { sha: string; parentSha: string }): SaveResult {
+  updateFileSha(draft.path, sha, commit);
   const latest = readDraft(draft.repo, draft.path);
   if (latest?.text === sentText) {
     removeDraft(draft.repo, draft.path);
@@ -81,7 +81,10 @@ async function performSave(draft: NoteDraft, token: string, updateFileSha: Updat
   working = { ...working, lastSentHash: sentHash };
   try {
     const response = await putFile(owner, repo, working.path, token, working.sha, serialized);
-    return saved(working, serialized, response.content.sha, working.text, updateFileSha);
+    const commit = (response as typeof response & { commit?: { sha: string; parents: Array<{ sha: string }> } }).commit;
+    return saved(working, serialized, response.content.sha, working.text, updateFileSha, commit?.sha && commit.parents[0]?.sha
+      ? { sha: commit.sha, parentSha: commit.parents[0].sha }
+      : undefined);
   } catch (error) {
     if (error instanceof GitHubError && error.status === 403) return { type: 'permission' };
     if (!(error instanceof GitHubError) || ![404, 409, 422].includes(error.status)) return { type: 'failed' };
