@@ -99,7 +99,8 @@ export function CreateNoteScreen({ settings, files, folder: initialFolder, title
     </select>
     <label class="create-title-label" for="create-title">Title<input id="create-title" aria-label="Title" value={title} onInput={event => setTitle((event.currentTarget as HTMLInputElement).value)} /></label>
     <p class="small-note">Use a plain name. Avoid / \\ : * ? " &lt; &gt; | # ^ [ ], control characters, and names starting or ending with a dot or space. Windows also reserves names like CON and COM1. The filename, including .md, must be at most 255 bytes.</p>
-    {problem && <p role="alert" class="error">{problem}</p>}
+    {!title && <p class="small-note">Enter a title before creating a note.</p>}
+    {problem && title && <p role="alert" class="error">{problem}</p>}
     {duplicate && <p role="alert" class="error">A file with this name is already in this folder, even with different capital letters or Unicode spelling.</p>}
     <button onClick={startEditing} disabled={Boolean(problem || duplicate)}>Create note</button>
   </main>;

@@ -33,21 +33,21 @@ test('invalid and case-insensitive duplicate note titles explain the restriction
   await page.getByRole('link', { name: 'Folder', exact: true }).click();
   await page.getByRole('button', { name: 'New note' }).click();
   const title = page.getByLabel('Title');
-  for (const invalid of ['bad?', 'bad#title', 'bad^title', 'bad[title', 'bad/title', 'bad\\title', 'bad:title', 'bad*title', 'bad"title', 'bad<title', 'bad>title', 'bad|title', 'bad\ntitle', '.hidden', 'trailing.', ' leading', 'NUL', 'COM9', 'LPT1', 'nested', 'a'.repeat(253)]) {
+  for (const invalid of ['bad?', 'bad#title', 'bad^title', 'bad[title', 'bad/title', 'bad\\title', 'bad:title', 'bad*title', 'bad"title', 'bad<title', 'bad>title', 'bad|title', 'bad\u0001title', '.hidden', 'trailing.', ' leading', 'NUL', 'COM9', 'LPT1', 'nested', 'a'.repeat(253)]) {
     await title.fill(invalid);
     await expect(page.getByRole('button', { name: 'Create note' })).toBeDisabled();
     await expect(page.getByRole('alert')).toBeVisible();
   }
-  await title.fill('read ME');
+  await title.fill('field notes');
   await expect(page.getByRole('button', { name: 'Create note' })).toBeEnabled();
   await page.getByRole('button', { name: 'Create note' }).click();
   await page.getByLabel('Note text').fill('safe draft');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('link', { name: 'read ME' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'field notes' })).toBeVisible();
   await page.getByRole('button', { name: 'New note' }).click();
-  await title.fill('READ ME');
+  await title.fill('FIELD NOTES');
   await expect(page.getByRole('button', { name: 'Create note' })).toBeDisabled();
-  expect(github.commits.filter(commit => commit.path.toLowerCase() === 'folder/read me.md')).toHaveLength(1);
+  expect(github.commits.filter(commit => commit.path.toLowerCase() === 'folder/field notes.md')).toHaveLength(1);
 });
 
 test('duplicate titles compare Unicode-normalized names', async ({ page }) => {
@@ -56,7 +56,7 @@ test('duplicate titles compare Unicode-normalized names', async ({ page }) => {
   await page.getByRole('button', { name: 'New note' }).click();
   await page.getByLabel('Title').fill('Cafe\u0301');
   await expect(page.getByRole('button', { name: 'Create note' })).toBeDisabled();
-  await expect(page.getByText(/different Unicode spelling/i)).toBeVisible();
+  await expect(page.getByText(/Unicode spelling/i)).toBeVisible();
 });
 
 test('a missing note can be created and a path collision keeps a draft that can be renamed', async ({ page }) => {
@@ -68,14 +68,15 @@ test('a missing note can be created and a path collision keeps a draft that can 
   await page.getByLabel('Note text').fill('my new text');
   github.changeFromElsewhere('Folder/New note.md', 'other text');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText(/created elsewhere|choose another name/i)).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('created elsewhere');
   await expect(page.getByLabel('Note text')).toHaveValue('my new text');
   await page.getByRole('button', { name: 'Choose another name' }).click();
   await page.getByLabel('Title').fill('Different name');
   await page.getByRole('button', { name: 'Create note' }).click();
   await expect(page.getByLabel('Note text')).toHaveValue('my new text');
   await page.getByRole('button', { name: 'Back' }).click();
-  await expect(page.getByText('Draft')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Different name Draft' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'New note Draft' })).toBeVisible();
 });
 
 test('an unsaved new note survives reload and is findable as a draft in its folder', async ({ page }) => {
@@ -101,6 +102,22 @@ test('a lost create reply is confirmed by reading back the exact saved text', as
   await expect(page.getByRole('link', { name: 'Reply lost' })).toBeVisible();
   expect(github.files.get('Folder/Reply lost.md')).toBe('accepted despite lost reply');
   expect(github.commits.filter(commit => commit.path === 'Folder/Reply lost.md')).toHaveLength(1);
+});
+
+test('a lost reply can be retried after the user edits the draft', async ({ page }) => {
+  const github = await connected(page);
+  await page.goto('/#/create/Folder?title=Retry%20after%20reply');
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await page.getByLabel('Note text').fill('first text');
+  github.loseNextSaveReply();
+  github.failNextFileRead();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('status')).toContainText('Could not save');
+  await page.getByLabel('Note text').fill('edited after reply');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('link', { name: 'Retry after reply' })).toBeVisible();
+  expect(github.files.get('Folder/Retry after reply.md')).toBe('edited after reply');
+  expect(github.commits.filter(commit => commit.path === 'Folder/Retry after reply.md')).toHaveLength(2);
 });
 
 test('a folder-qualified faded link creates its target folder and note', async ({ page }) => {

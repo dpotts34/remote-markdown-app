@@ -12,7 +12,7 @@ export type SaveResult =
 
 export type UpdateFileSha = (path: string, sha: string) => void;
 
-const runningSaves = new Map<string, Promise<SaveResult>>();
+const runningSaves = new Map<string, Promise<unknown>>();
 
 function saveKey(repo: string, path: string): string {
   return `${encodeURIComponent(repo)}:${encodeURIComponent(path)}`;
@@ -22,11 +22,10 @@ export async function waitForRunningSave(repo: string, path: string): Promise<vo
   await runningSaves.get(saveKey(repo, path))?.then(() => undefined, () => undefined);
 }
 
-export function saveDraft(draft: NoteDraft, token: string, updateFileSha: UpdateFileSha): Promise<SaveResult> {
-  const id = saveKey(draft.repo, draft.path);
-  const running = runningSaves.get(id);
-  if (running) return running;
-  const result = performSave(draft, token, updateFileSha);
+export function runExclusiveSave<T>(repo: string, path: string, operation: () => Promise<T>): Promise<T> {
+  const id = saveKey(repo, path);
+  const previous = runningSaves.get(id);
+  const result = previous ? previous.then(operation, operation) : operation();
   runningSaves.set(id, result);
   void result.then(() => {
     if (runningSaves.get(id) === result) runningSaves.delete(id);
@@ -34,6 +33,14 @@ export function saveDraft(draft: NoteDraft, token: string, updateFileSha: Update
     if (runningSaves.get(id) === result) runningSaves.delete(id);
   });
   return result;
+}
+
+export function saveDraft(draft: NoteDraft, token: string, updateFileSha: UpdateFileSha): Promise<SaveResult> {
+  return runExclusiveSave(draft.repo, draft.path, () => performSave(draft, token, updateFileSha));
+}
+
+export function saveDraftWhileLocked(draft: NoteDraft, token: string, updateFileSha: UpdateFileSha): Promise<SaveResult> {
+  return performSave(draft, token, updateFileSha);
 }
 
 function saved(draft: NoteDraft, text: string, sha: string, sentText: string, updateFileSha: UpdateFileSha): SaveResult {
