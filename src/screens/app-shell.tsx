@@ -4,6 +4,7 @@ import { RepositoryFileList, useRepositoryFileList } from '../files/repository-f
 import { readRoute, routeTo, type Route } from '../routes/router';
 import { goBack, observeScrollPositions } from '../routes/scroll';
 import { readSettings, saveSettings, type SavedSettings } from '../session/settings';
+import { listDrafts, removeAllDrafts } from '../edit/drafts';
 import { NoteScreen } from './note';
 import { SearchScreen } from './search';
 import { SessionScreen } from './session';
@@ -32,8 +33,27 @@ export function AppShell() {
   const [settings, setSettings] = useState<SavedSettings | null>(readSettings);
   const [initialFiles, setInitialFiles] = useState<LoadedFileList | null>(null);
   const [route, setRoute] = useState(readRoute);
+  const [needsToken, setNeedsToken] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const [connectionRevision, setConnectionRevision] = useState(0);
 
   useEffect(() => observeScrollPositions(), []);
+  useEffect(() => {
+    const expired = () => setNeedsToken(true);
+    const disconnected = () => setOffline(true);
+    const online = () => {
+      setOffline(false);
+      setConnectionRevision(value => value + 1);
+    };
+    addEventListener('remote-markdown-unauthorized', expired);
+    addEventListener('remote-markdown-offline', disconnected);
+    addEventListener('online', online);
+    return () => {
+      removeEventListener('remote-markdown-unauthorized', expired);
+      removeEventListener('remote-markdown-offline', disconnected);
+      removeEventListener('online', online);
+    };
+  }, []);
 
   useEffect(() => {
     const update = () => setRoute(readRoute());
@@ -44,20 +64,37 @@ export function AppShell() {
   function connected(next: SavedSettings, files: LoadedFileList) {
     setInitialFiles(files);
     setSettings(next);
-    routeTo('folder');
+    if (!needsToken) routeTo('folder');
+    setNeedsToken(false);
+  }
+
+  function signOut() {
+    const drafts = listDrafts();
+    if (drafts.length && !window.confirm(`Sign out and remove these drafts?\n\n${drafts.map(draft => draft.path).join('\n')}\n\nThis cannot be undone.`)) return;
+    if (drafts.length) removeAllDrafts();
+    localStorage.removeItem('remote-markdown-settings');
+    setSettings(null);
+    setInitialFiles(null);
+    setNeedsToken(false);
+    routeTo('setup');
   }
 
 
   if (!settings) return <SessionScreen initialRepo="" initialToken="" onConnected={connected} />;
+  if (needsToken) return <SessionScreen initialRepo={settings.repo} initialToken="" tokenOnly onCancel={() => setNeedsToken(false)} onConnected={connected} />;
   if (route.screen === 'setup') {
     routeTo('folder');
     return <main class="panel loading-panel"><p>Loading your notes…</p></main>;
   }
-  return <RepositoryFileList settings={settings} initialFiles={initialFiles}><RouteScreen settings={settings} route={route} onSettings={next => {
+  return <RepositoryFileList key={connectionRevision} settings={settings} initialFiles={initialFiles}><>
+    {offline && <p role="status" class="offline-message">You’re offline. Reconnect to continue.</p>}
+    <RouteScreen settings={settings} route={route} onSettings={next => {
     saveSettings(next);
     setSettings(next);
   }} onQueryChange={query => {
     routeTo('search', query);
     if (query) setRoute(readRoute());
-  }} /></RepositoryFileList>;
+  }} />
+    {route.screen === 'folder' && <button type="button" class="sign-out-button" onClick={signOut}>Sign out</button>}
+  </></RepositoryFileList>;
 }

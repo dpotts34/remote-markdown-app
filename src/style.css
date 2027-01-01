@@ -67,6 +67,7 @@ button:disabled { opacity: .65; cursor: wait; }
 .small-note { margin: 17px 0 0; }
 .home-hint { margin-top: 12px; }
 .offline-message { color: var(--text-muted); margin: 0 0 12px; }
+.sign-out-button { display: block; width: 100%; margin-top: 22px; background: var(--accent-soft); color: var(--link); }
 
 .retry-button { width: 100%; margin-top: 9px; background: var(--accent-soft); color: var(--link); }
 .error { color: var(--error-text); background: var(--error-surface); border: 1px solid var(--error-border); padding: 11px 12px; border-radius: 9px; }
