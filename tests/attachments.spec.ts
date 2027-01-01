@@ -51,6 +51,21 @@ test('folders list supported images and PDFs', async ({ page }) => {
   await page.getByRole('link', { name: /guide\.pdf/ }).click();
   await expect(page.getByRole('heading', { name: 'guide.pdf' })).toBeVisible();
   await expect(page.locator('.pdf-page canvas')).toBeVisible();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByRole('link', { name: /guide\.pdf/ })).toBeVisible();
+});
+
+test('Markdown and Obsidian PDF links open the in-app viewer', async ({ page }) => {
+  const github = new StandInGitHub({ files: new Map([
+    ['Folder/Links.md', '[Read PDF](guide.pdf)\n\n[[guide.pdf]]\n\n![[guide.pdf]]'],
+    ['Folder/guide.pdf', makePdf()],
+  ]) });
+  await openNote(page, github, 'Folder/Links.md');
+  const links = page.locator('.markdown-body a[href=\"#/pdf/Folder%2Fguide.pdf\"]');
+  await expect(links).toHaveCount(3);
+  await links.first().click();
+  await expect(page.getByRole('heading', { name: 'guide.pdf' })).toBeVisible();
+  await expect(page.locator('.pdf-page canvas')).toBeVisible();
 });
 
 test('embedded headings render relative to the embedded note without looping', async ({ page }) => {
