@@ -111,6 +111,7 @@ export class StandInGitHub {
   private nextFileReadDelay = 0;
   private nextTreeDelay = 0;
   private nextBlobFailure: number | null = null;
+  private failNextFileReadValue = false;
   private loseSaveReply = false;
   private writesDenied = false;
   private rejectNextSaveValue = false;
@@ -161,6 +162,10 @@ export class StandInGitHub {
     this.nextTreeDelay = milliseconds;
   }
 
+
+  failNextFileRead(): void {
+    this.failNextFileReadValue = true;
+  }
 
   loseNextSaveReply(): void {
     this.loseSaveReply = true;
@@ -323,6 +328,11 @@ export class StandInGitHub {
       const path = decodeURIComponent(url.pathname.slice(contentsPrefix.length));
       const content = this.files.get(path);
       if (request.method() === 'GET') {
+        if (this.failNextFileReadValue) {
+          this.failNextFileReadValue = false;
+          await route.abort('failed');
+          return;
+        }
         if (content === undefined) {
           this.lastFailure = 'Not Found';
           await fulfill({ status: 404, json: { message: this.lastFailure } });
@@ -347,11 +357,6 @@ export class StandInGitHub {
           await fulfill({ status: 403, json: { message: this.lastFailure } });
           return;
         }
-        if (content === undefined) {
-          this.lastFailure = 'Not Found';
-          await fulfill({ status: 404, json: { message: this.lastFailure } });
-          return;
-        }
         let body: { message?: string; content?: string; sha?: string };
         try {
           body = request.postDataJSON() as typeof body;
@@ -360,17 +365,27 @@ export class StandInGitHub {
           await fulfill({ status: 422, json: { message: this.lastFailure, errors: [] } });
           return;
         }
-        if (!body.message || body.content === undefined || !body.sha) {
+        if (!body.message || body.content === undefined) {
           this.lastFailure = 'Invalid request.';
           await fulfill({ status: 422, json: { message: this.lastFailure, errors: [] } });
+          return;
+        }
+        if (content === undefined && body.sha !== undefined) {
+          this.lastFailure = 'Not Found';
+          await fulfill({ status: 404, json: { message: this.lastFailure } });
+          return;
+        }
+        if (content !== undefined && body.sha === undefined) {
+          this.lastFailure = `Invalid request.\n\n"${path}" already exists`;
+          await fulfill({ status: 422, json: { message: this.lastFailure, errors: [{ resource: 'Repository', code: 'already_exists', field: 'path' }] } });
           return;
         }
         const delay = this.nextSaveDelay;
         this.nextSaveDelay = 0;
         if (delay > 0) await new Promise<void>(resolve => setTimeout(resolve, delay));
         if (request.failure()) return;
-        const currentSha = sha1('blob', blobBytes(content));
-        if (body.sha !== currentSha) {
+        const currentSha = content === undefined ? undefined : sha1('blob', blobBytes(content));
+        if (body.sha !== undefined && body.sha !== currentSha) {
           this.lastFailure = 'sha does not match';
           await fulfill({ status: 409, json: { message: this.lastFailure } });
           return;

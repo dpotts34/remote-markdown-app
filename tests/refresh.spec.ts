@@ -210,6 +210,28 @@ test('a failed refresh keeps the current note on screen and can be retried', asy
   await expect(page.getByRole('heading', { name: 'New GitHub text' })).toBeVisible();
 });
 
+test('refresh leaves a conflict choice screen and its draft untouched', async ({ page }) => {
+  const github = new StandInGitHub();
+  await enterRepo(page, github);
+  await openNote(page);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Note text').fill('# Keep this draft');
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) if (key.endsWith(':base')) localStorage.removeItem(key);
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('The original version is unavailable. Compare both full versions.')).toBeVisible();
+  const versions = page.locator('.conflict-versions');
+  await expect(versions).toContainText('Keep this draft');
+  github.changeFromElsewhere('Folder/Read me.md', '# Remote changed during conflict');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(versions).toContainText('Keep this draft');
+  await expect(versions).toContainText('A readable note');
+  await expect(page.getByRole('button', { name: 'Keep yours' })).toBeVisible();
+});
+
 test('a failed refresh keeps a note draft safe and names the shared read failure', async ({ page }) => {
   const github = new StandInGitHub();
   await enterRepo(page, github);
