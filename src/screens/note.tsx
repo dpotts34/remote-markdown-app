@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { getBlob, getFile, GitHubError, putFile } from '../github/api';
 import { isTextFile, type NoteFile } from '../files/file-list';
 import { readDraft, removeDraft, writeDraft, type NoteDraft } from '../edit/drafts';
@@ -52,7 +52,7 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
   const source = state.status === 'ready' ? (state.draft?.text ?? state.text) : '';
   const displayText = source.startsWith('\uFEFF') ? source.slice(1) : source;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!editing) return;
     const viewport = window.visualViewport;
     const updateHeight = () => document.documentElement.style.setProperty('--visible-height', `${viewport?.height ?? window.innerHeight}px`);
