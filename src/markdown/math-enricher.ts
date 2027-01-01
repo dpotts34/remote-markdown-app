@@ -1,16 +1,11 @@
 import type { StateBlock, StateInline } from 'markdown-it';
-import { allTokens, escapeHtml, stripBlockContainers } from './enricher';
-import type { MarkdownEnricher, MarkdownEnricherLoader } from './render';
+import { allTokens, escapeHtml } from './enricher';
+import type { MarkdownEnricher } from './render';
 
 const INLINE = 'obsidian_math_inline';
 const BLOCK = 'obsidian_math_block';
 
-export const mathEnricherLoader: MarkdownEnricherLoader = {
-  matchesSource: sourceMayContainMath,
-  load: async () => mathEnricher,
-};
-
-const mathEnricher: MarkdownEnricher = {
+export const mathEnricher: MarkdownEnricher = {
   register(markdown) {
     markdown.inline.ruler.before('text', INLINE, parseInlineMath);
     markdown.block.ruler.after('fence', BLOCK, parseBlockMath, { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
@@ -32,7 +27,8 @@ const mathEnricher: MarkdownEnricher = {
         token.meta ??= {};
         token.meta.richHtml = `<span class="math-scroll${display ? ' math-display' : ''}">${output}</span>`;
       } catch {
-        const source = display ? `$$${token.content}$$` : `$${token.content}$`;
+        const delimiter = token.markup || '$';
+        const source = `${delimiter}${token.content}${delimiter}`;
         token.meta ??= {};
         token.meta.richHtml = `<code>${escapeHtml(source)}</code>`;
       }
@@ -43,18 +39,22 @@ const mathEnricher: MarkdownEnricher = {
 function parseInlineMath(state: StateInline, silent: boolean): boolean {
   const source = state.src;
   const start = state.pos;
-  if (source[start] !== '$' || source[start + 1] === '$' || /\s/.test(source[start + 1] ?? '')) return false;
+  if (source[start] !== '$') return false;
+  const delimiter = source[start + 1] === '$' ? '$$' : '$';
+  const contentStart = start + delimiter.length;
+  if (/\s/.test(source[contentStart] ?? '')) return false;
 
-  let close = source.indexOf('$', start + 1);
-  const lineEnd = source.indexOf('\n', start + 1);
-  while (close !== -1 && source[close - 1] === '\\') close = source.indexOf('$', close + 1);
-  if (close <= start + 1 || (lineEnd !== -1 && close > lineEnd) || /\s/.test(source[close - 1] ?? '') || /[\d$]/.test(source[close + 1] ?? '')) return false;
+  let close = source.indexOf(delimiter, contentStart);
+  const lineEnd = source.indexOf('\n', contentStart);
+  while (close !== -1 && isEscaped(source, close)) close = source.indexOf(delimiter, close + delimiter.length);
+  const invalidClosing = delimiter === '$' ? /[\d$]/.test(source[close + 1] ?? '') : source[close + 2] === '$';
+  if (close <= contentStart || (lineEnd !== -1 && close > lineEnd) || /\s/.test(source[close - 1] ?? '') || invalidClosing) return false;
   if (silent) return true;
 
   const token = state.push('math_inline', 'math', 0);
-  token.content = source.slice(start + 1, close);
-  token.markup = '$';
-  state.pos = close + 1;
+  token.content = source.slice(contentStart, close);
+  token.markup = delimiter;
+  state.pos = close + delimiter.length;
   return true;
 }
 
@@ -84,55 +84,8 @@ function parseBlockMath(state: StateBlock, startLine: number, endLine: number, s
   return true;
 }
 
-function sourceMayContainMath(source: string): boolean {
-  let fence: { marker: string; length: number } | null = null;
-  let inlineTicks = 0;
-  for (const originalLine of source.split('\n')) {
-    const line = stripBlockContainers(originalLine);
-    if (!fence && (line.startsWith('    ') || line.startsWith('\t'))) continue;
-    const fenceMatch = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-    if (fence) {
-      if (fenceMatch && fenceMatch[1]![0] === fence.marker && fenceMatch[1]!.length >= fence.length && !fenceMatch[2]!.trim()) fence = null;
-      continue;
-    }
-    if (fenceMatch) {
-      fence = { marker: fenceMatch[1]![0]!, length: fenceMatch[1]!.length };
-      continue;
-    }
-    if (!inlineTicks && line.trimStart().startsWith('$$')) return true;
-    const candidate = inlineMathCandidate(line, inlineTicks);
-    inlineTicks = candidate.openTicks;
-    if (candidate.found) return true;
-  }
-  return false;
-}
-
-function inlineMathCandidate(line: string, openTicks: number): { found: boolean; openTicks: number } {
-  let position = 0;
-  if (openTicks) {
-    const close = line.indexOf('`'.repeat(openTicks));
-    if (close === -1) return { found: false, openTicks };
-    position = close + openTicks;
-    openTicks = 0;
-  }
-  while (position < line.length) {
-    if (line[position] === '`') {
-      let length = 1;
-      while (line[position + length] === '`') length += 1;
-      const close = line.indexOf('`'.repeat(length), position + length);
-      if (close === -1) return { found: false, openTicks: length };
-      position = close + length;
-      continue;
-    }
-    if (line[position] === '\\') {
-      position += 2;
-      continue;
-    }
-    if (line[position] === '$' && line[position + 1] !== '$' && !/\s/.test(line[position + 1] ?? '')) {
-      const close = line.indexOf('$', position + 1);
-      if (close > position + 1 && !/\s/.test(line[close - 1] ?? '') && !/[\d$]/.test(line[close + 1] ?? '')) return { found: true, openTicks: 0 };
-    }
-    position += 1;
-  }
-  return { found: false, openTicks: 0 };
+function isEscaped(source: string, position: number): boolean {
+  let slashes = 0;
+  for (let index = position - 1; index >= 0 && source[index] === '\\'; index -= 1) slashes += 1;
+  return slashes % 2 === 1;
 }

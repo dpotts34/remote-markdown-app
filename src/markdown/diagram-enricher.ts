@@ -1,13 +1,8 @@
 import type { Token } from 'markdown-it';
-import { allTokens, escapeHtml, stripBlockContainers } from './enricher';
-import type { MarkdownEnricher, MarkdownEnricherLoader } from './render';
+import { allTokens, escapeHtml } from './enricher';
+import type { MarkdownEnricher } from './render';
 
-export const diagramEnricherLoader: MarkdownEnricherLoader = {
-  matchesSource: sourceMayContainMermaid,
-  load: async () => diagramEnricher,
-};
-
-const diagramEnricher: MarkdownEnricher = {
+export const diagramEnricher: MarkdownEnricher = {
   register(markdown) {
     const renderFence = markdown.renderer.rules.fence;
     markdown.renderer.rules.fence = (tokens, index, options, environment, renderer) => {
@@ -43,21 +38,6 @@ function isMermaidFence(token: Token): boolean {
   return token.type === 'fence' && token.info.trim().toLowerCase().split(/[ \t]+/, 1)[0] === 'mermaid';
 }
 
-function sourceMayContainMermaid(source: string): boolean {
-  let fence: { marker: string; length: number } | null = null;
-  for (const originalLine of source.split('\n')) {
-    const line = stripBlockContainers(originalLine);
-    const fenceMatch = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-    if (fence) {
-      if (fenceMatch && fenceMatch[1]![0] === fence.marker && fenceMatch[1]!.length >= fence.length && !fenceMatch[2]!.trim()) fence = null;
-      continue;
-    }
-    if (!fenceMatch) continue;
-    if (/^\s*mermaid(?:\s|$)/i.test(fenceMatch[2]!)) return true;
-    fence = { marker: fenceMatch[1]![0]!, length: fenceMatch[1]!.length };
-  }
-  return false;
-}
 
 function inlineStyleFreeSvg(svg: string): string {
   const variables: Record<string, string> = {

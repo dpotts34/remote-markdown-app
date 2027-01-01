@@ -73,6 +73,8 @@ test('math and diagrams render inside callouts and lists without damaging ordina
     '>   A[Quote] --> B[Diagram]',
     '> ```',
     '',
+    'Inline display: before $$a+b$$ after.',
+    '',
     '- List formula $a+b$',
     '- Mermaid:',
     '  ```mermaid',
@@ -97,7 +99,7 @@ test('math and diagrams render inside callouts and lists without damaging ordina
   await expect(page.locator('li math')).toHaveCount(1);
   await expect(page.locator('li svg')).toHaveCount(1);
   await expect(page.locator('.markdown-body svg')).toHaveCount(2);
-  await expect(page.locator('.markdown-body math')).toHaveCount(3);
+  await expect(page.locator('.markdown-body math')).toHaveCount(4);
   await expect(page.locator('code').getByText('$$inline code$$')).toBeVisible();
   await expect(page.locator('pre code.language-txt')).toContainText('$$fenced code$$');
   await expect(page.locator('pre code.language-txt')).toContainText('ordinary code stays code');
