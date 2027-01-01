@@ -50,6 +50,7 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
   const displayText = source.startsWith('\uFEFF') ? source.slice(1) : source;
 
   useEffect(() => {
+    if (!editing) return;
     const viewport = window.visualViewport;
     const updateHeight = () => document.documentElement.style.setProperty('--visible-height', `${viewport?.height ?? window.innerHeight}px`);
     updateHeight();
@@ -58,8 +59,9 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
     return () => {
       viewport?.removeEventListener('resize', updateHeight);
       window.removeEventListener('resize', updateHeight);
+      document.documentElement.style.removeProperty('--visible-height');
     };
-  }, []);
+  }, [editing]);
 
   useEffect(() => {
     let active = true;
