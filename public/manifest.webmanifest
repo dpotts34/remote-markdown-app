@@ -1,0 +1,14 @@
+{
+  "name": "Remote Markdown",
+  "short_name": "Markdown",
+  "description": "Read and lightly edit notes from your private GitHub repository.",
+  "start_url": "/remote-markdown-app/",
+  "scope": "/remote-markdown-app/",
+  "display": "standalone",
+  "background_color": "#f3f4f0",
+  "theme_color": "#f3f4f0",
+  "icons": [
+    { "src": "/remote-markdown-app/icons/app-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/remote-markdown-app/icons/apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any" }
+  ]
+}
