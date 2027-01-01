@@ -62,10 +62,15 @@ export async function getTree(owner: string, repo: string, branch: string, token
   return github<RepoTree>(`${repoPath(owner, repo)}/git/trees/${encodeURIComponent(branch)}?recursive=1`, token);
 }
 
-export async function getBlob(owner: string, repo: string, sha: string, token: string): Promise<string> {
-  const blob = await github<{ encoding: string; content: string }>(`${repoPath(owner, repo)}/git/blobs/${encodeURIComponent(sha)}`, token);
-  if (blob.encoding !== 'base64') throw new Error('GitHub returned an unsupported file format.');
-  const binary = atob(blob.content.replace(/\n/g, ''));
+export class InvalidUtf8Error extends Error {
+  constructor() {
+    super('File is not valid UTF-8.');
+    this.name = 'InvalidUtf8Error';
+  }
+}
+
+function decodeBase64Text(content: string): string {
+  const binary = atob(content.replaceAll(String.fromCharCode(10), '').replaceAll(String.fromCharCode(13), ''));
   const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
   try {
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -74,11 +79,10 @@ export async function getBlob(owner: string, repo: string, sha: string, token: s
   }
 }
 
-export class InvalidUtf8Error extends Error {
-  constructor() {
-    super('File is not valid UTF-8.');
-    this.name = 'InvalidUtf8Error';
-  }
+export async function getBlob(owner: string, repo: string, sha: string, token: string): Promise<string> {
+  const blob = await github<{ encoding: string; content: string }>(`${repoPath(owner, repo)}/git/blobs/${encodeURIComponent(sha)}`, token);
+  if (blob.encoding !== 'base64') throw new Error('GitHub returned an unsupported file format.');
+  return decodeBase64Text(blob.content);
 }
 
 export interface SavedContent {
@@ -101,13 +105,7 @@ function contentPath(owner: string, repo: string, path: string): string {
 export async function getFile(owner: string, repo: string, path: string, token: string): Promise<{ text: string; sha: string }> {
   const file = await github<{ content: string; encoding: string; sha: string }>(contentPath(owner, repo, path), token);
   if (file.encoding !== 'base64') throw new Error('GitHub returned an unsupported file format.');
-  const binary = atob(file.content.split('\\n').join(''));
-  const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
-  try {
-    return { text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes), sha: file.sha };
-  } catch {
-    throw new InvalidUtf8Error();
-  }
+  return { text: decodeBase64Text(file.content), sha: file.sha };
 }
 
 export async function putFile(owner: string, repo: string, path: string, token: string, sha: string, text: string): Promise<SavedContent> {

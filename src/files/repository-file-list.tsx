@@ -47,10 +47,13 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
   }, [settings, initialFiles, attempt]);
 
   if (failed) {
-    return <main class="panel loading-panel">
-      <p role="alert" class="error">Could not load the file list. Check your connection and try again.</p>
-      <button onClick={reload}>Try again</button>
-    </main>;
+    return <>
+      <main class="panel loading-panel">
+        <p role="alert" class="error">Could not load the file list. Saved drafts may still be available.</p>
+        <button onClick={reload}>Try again</button>
+      </main>
+      <FileListContext.Provider value={{ files: [], reload, updateSha }}>{children}</FileListContext.Provider>
+    </>;
   }
   if (!files) return <main class="panel loading-panel"><p>Loading your notes…</p></main>;
   return <FileListContext.Provider value={{ files, reload, updateSha }}>{children}</FileListContext.Provider>;

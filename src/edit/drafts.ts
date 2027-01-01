@@ -1,18 +1,24 @@
 export interface NoteDraft {
+  repo: string;
   path: string;
   text: string;
   baseText: string;
   sha: string;
+  lastSentHash?: string;
 }
 
-const PREFIX = 'remote-markdown-draft:';
+const memoryDrafts = new Map<string, NoteDraft>();
 
-export function readDraft(path: string): NoteDraft | null {
+function key(repo: string, path: string): string {
+  return `remote-markdown-draft:${encodeURIComponent(repo)}:${path}`;
+}
+
+function readStored(repo: string, path: string): Omit<NoteDraft, 'baseText'> | null {
   try {
-    const value = localStorage.getItem(PREFIX + path);
+    const value = localStorage.getItem(key(repo, path));
     if (!value) return null;
-    const draft = JSON.parse(value) as NoteDraft;
-    return draft.path === path && typeof draft.text === 'string' && typeof draft.baseText === 'string' && typeof draft.sha === 'string'
+    const draft = JSON.parse(value) as Omit<NoteDraft, 'baseText'>;
+    return draft.repo === repo && draft.path === path && typeof draft.text === 'string' && typeof draft.sha === 'string'
       ? draft
       : null;
   } catch {
@@ -20,64 +26,151 @@ export function readDraft(path: string): NoteDraft | null {
   }
 }
 
+export function readDraft(repo: string, path: string): NoteDraft | null {
+  const memory = memoryDrafts.get(key(repo, path));
+  if (memory) return memory;
+  const stored = readStored(repo, path);
+  if (!stored) return null;
+  try {
+    const baseText = localStorage.getItem(`${key(repo, path)}:base`);
+    return baseText === null ? null : { ...stored, baseText };
+  } catch {
+    return null;
+  }
+}
+
 export function writeDraft(draft: NoteDraft): boolean {
+  const draftKey = key(draft.repo, draft.path);
+  memoryDrafts.set(draftKey, draft);
   try {
-    localStorage.setItem(PREFIX + draft.path, JSON.stringify(draft));
+    const previous = readStored(draft.repo, draft.path);
+    if (!previous || previous.sha !== draft.sha) localStorage.setItem(`${draftKey}:base`, draft.baseText);
+    const { baseText: _baseText, ...stored } = draft;
+    localStorage.setItem(draftKey, JSON.stringify(stored));
     return true;
   } catch {
     return false;
   }
 }
 
-export function removeDraft(path: string): boolean {
+export function removeDraft(repo: string, path: string): boolean {
+  const draftKey = key(repo, path);
+  memoryDrafts.delete(draftKey);
   try {
-    localStorage.removeItem(PREFIX + path);
+    localStorage.removeItem(draftKey);
+    localStorage.removeItem(`${draftKey}:base`);
     return true;
   } catch {
     return false;
   }
 }
 
-function splitLines(value: string): Array<{ text: string; ending: string }> {
-  const result: Array<{ text: string; ending: string }> = [];
-  const expression = /([^\r\n]*)(\r\n|\n|$)/g;
-  let match: RegExpExecArray | null;
-  while ((match = expression.exec(value)) && (match[0] || expression.lastIndex < value.length)) {
-      result.push({ text: match[1], ending: match[2] });
-    if (!match[0]) break;
+export async function hashText(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+interface Line {
+  text: string;
+  ending: string;
+}
+
+function splitLines(value: string): Line[] {
+  const lines: Line[] = [];
+  let start = 0;
+  for (let index = 0; index < value.length; index++) {
+    const character = value[index];
+    if (character !== '\r' && character !== '\n') continue;
+    const size = character === '\r' && value[index + 1] === '\n' ? 2 : 1;
+    lines.push({ text: value.slice(start, index), ending: value.slice(index, index + size) });
+    index += size - 1;
+    start = index + 1;
   }
-  return result;
+  if (start < value.length || !lines.length) lines.push({ text: value.slice(start), ending: '' });
+  return lines;
+}
+
+function fallbackEnding(lines: Line[]): string {
+  const counts = new Map<string, number>();
+  for (const line of lines) {
+    if (line.ending) counts.set(line.ending, (counts.get(line.ending) ?? 0) + 1);
+  }
+  return [...counts].sort((left, right) => right[1] - left[1])[0]?.[0] ?? '\n';
+}
+
+function preserveCommonEndings(edited: Line[], ending: string): string {
+  return edited.map(line => line.text + (line.ending ? ending : '')).join('');
 }
 
 export function restoreLineEndings(baseText: string, editedText: string): string {
   const bom = baseText.startsWith('\uFEFF') ? '\uFEFF' : '';
   const base = splitLines(bom ? baseText.slice(1) : baseText);
   const edited = splitLines(editedText);
-  const rows = base.length + 1;
-  const columns = edited.length + 1;
-  const lcs = new Uint32Array(rows * columns);
-  for (let left = base.length - 1; left >= 0; left--) {
-    for (let right = edited.length - 1; right >= 0; right--) {
-      const index = left * columns + right;
-      lcs[index] = base[left].text === edited[right].text
-        ? lcs[(left + 1) * columns + right + 1] + 1
-        : Math.max(lcs[(left + 1) * columns + right], lcs[left * columns + right + 1]);
+  if (editedText === (bom ? baseText.slice(1) : baseText)) return baseText;
+  const endings = new Set(base.map(line => line.ending).filter(Boolean));
+  if (endings.size <= 1) return bom + preserveCommonEndings(edited, [...endings][0] ?? '\\n');
+
+  let prefix = 0;
+  while (prefix < base.length && prefix < edited.length && base[prefix].text === edited[prefix].text) prefix++;
+  let suffix = 0;
+  while (suffix < base.length - prefix && suffix < edited.length - prefix && base[base.length - 1 - suffix].text === edited[edited.length - 1 - suffix].text) suffix++;
+
+  const baseEnd = base.length - suffix;
+  const editedEnd = edited.length - suffix;
+  const leftCount = baseEnd - prefix;
+  const rightCount = editedEnd - prefix;
+  const mapped = new Map<number, string>();
+  const work = leftCount * rightCount;
+  if (work <= 250_000) {
+    const columns = rightCount + 1;
+    const lcs = new Uint32Array((leftCount + 1) * columns);
+    for (let left = leftCount - 1; left >= 0; left--) {
+      for (let right = rightCount - 1; right >= 0; right--) {
+        const index = left * columns + right;
+        lcs[index] = base[prefix + left].text === edited[prefix + right].text
+          ? lcs[(left + 1) * columns + right + 1] + 1
+          : Math.max(lcs[(left + 1) * columns + right], lcs[left * columns + right + 1]);
+      }
+    }
+    let left = 0;
+    let right = 0;
+    while (left < leftCount && right < rightCount) {
+      if (base[prefix + left].text === edited[prefix + right].text) {
+        mapped.set(prefix + right++, base[prefix + left++].ending);
+      } else if (lcs[(left + 1) * columns + right] >= lcs[left * columns + right + 1]) left++;
+      else right++;
+    }
+  } else {
+    const positions = new Map<string, number[]>();
+    for (let index = prefix; index < baseEnd; index++) {
+      const line = base[index];
+      const candidates = positions.get(line.text) ?? [];
+      candidates.push(index);
+      positions.set(line.text, candidates);
+    }
+    const cursors = new Map<string, number>();
+    let lastBase = prefix - 1;
+    for (let index = prefix; index < editedEnd; index++) {
+      const line = edited[index];
+      const candidates = positions.get(line.text);
+      const cursor = cursors.get(line.text) ?? 0;
+      const baseIndex = candidates?.[cursor];
+      if (baseIndex !== undefined && baseIndex > lastBase) {
+        mapped.set(index, base[baseIndex].ending);
+        cursors.set(line.text, cursor + 1);
+        lastBase = baseIndex;
+      }
     }
   }
-  const matched = new Map<number, string>();
-  let left = 0;
-  let right = 0;
-  while (left < base.length && right < edited.length) {
-    if (base[left].text === edited[right].text) {
-      matched.set(right++, base[left++].ending);
-    } else if (lcs[(left + 1) * columns + right] >= lcs[left * columns + right + 1]) left++;
-    else right++;
-  }
-  const endingCounts = new Map<string, number>();
-  for (const line of base) if (line.ending) endingCounts.set(line.ending, (endingCounts.get(line.ending) ?? 0) + 1);
-  const fallback = [...endingCounts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '\n';
+
+  const fallback = fallbackEnding(base);
   return bom + edited.map((line, index) => {
-    const ending = line.ending ? (matched.get(index) || fallback) : '';
+    let ending: string;
+    if (!line.ending) ending = '';
+    else if (index < prefix) ending = base[index].ending || fallback;
+    else if (index >= editedEnd) ending = base[baseEnd + index - editedEnd].ending || fallback;
+    else ending = mapped.get(index) || fallback;
     return line.text + ending;
   }).join('');
 }

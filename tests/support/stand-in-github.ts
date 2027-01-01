@@ -24,7 +24,7 @@ function sha1(type: 'blob' | 'tree' | 'commit', body: Buffer | string): string {
 
 interface Node {
   dirs: Map<string, Node>;
-  blobs: Map<string, { path: string; content: string; sha: string }>;
+  blobs: Map<string, { path: string; content: Buffer; sha: string }>;
   sha?: string;
 }
 
@@ -32,7 +32,16 @@ function makeNode(): Node {
   return { dirs: new Map(), blobs: new Map() };
 }
 
-function treeFor(notes: Map<string, string>): { root: Node; entries: Array<Record<string, unknown>>; commitSha: string } {
+function bytesFor(path: string, content: string, invalidUtf8Paths: Set<string>): Buffer {
+  return invalidUtf8Paths.has(path) ? Buffer.from([0xff, 0xfe, 0x80]) : Buffer.from(content, 'utf8');
+}
+
+function base64Lines(bytes: Buffer): string {
+  const encoded = bytes.toString('base64');
+  return encoded.match(/.{1,60}/g)?.join(String.fromCharCode(10)) ?? '';
+}
+
+function treeFor(notes: Map<string, string>, invalidUtf8Paths: Set<string>): { root: Node; entries: Array<Record<string, unknown>>; commitSha: string } {
   const root = makeNode();
   for (const [path, content] of notes) {
     const parts = path.split('/');
@@ -46,7 +55,8 @@ function treeFor(notes: Map<string, string>): { root: Node; entries: Array<Recor
       node = child;
     }
     const name = parts.at(-1)!;
-    node.blobs.set(name, { path, content, sha: sha1('blob', Buffer.from(content, 'utf8')) });
+    const bytes = bytesFor(path, content, invalidUtf8Paths);
+    node.blobs.set(name, { path, content: bytes, sha: sha1('blob', bytes) });
   }
 
   const flattened: Array<Record<string, unknown>> = [];
@@ -58,7 +68,7 @@ function treeFor(notes: Map<string, string>): { root: Node; entries: Array<Recor
     }
     for (const [name, blob] of node.blobs) {
       objects.push({ name, mode: '100644', sha: blob.sha, isDir: false });
-      flattened.push({ path: blob.path, type: 'blob', mode: '100644', sha: blob.sha, size: Buffer.byteLength(blob.content, 'utf8') });
+      flattened.push({ path: blob.path, type: 'blob', mode: '100644', sha: blob.sha, size: blob.content.byteLength });
     }
     objects.sort((left, right) => {
       const a = left.isDir ? `${left.name}/` : left.name;
@@ -84,6 +94,7 @@ interface Options {
   repo?: string;
   token?: string;
   files?: Map<string, string>;
+  invalidUtf8Paths?: string[];
 }
 
 export class StandInGitHub {
@@ -98,11 +109,14 @@ export class StandInGitHub {
   private nextSaveDelay = 0;
   private loseSaveReply = false;
   private writesDenied = false;
+  private rejectNextSaveValue = false;
+  private readonly invalidUtf8Paths: Set<string>;
 
   constructor(options: Options = {}) {
     this.repo = options.repo ?? DEFAULT_REPO;
     this.token = options.token ?? FIXTURE_TOKEN;
     this.files = new Map(options.files ?? DEFAULT_NOTES);
+    this.invalidUtf8Paths = new Set(options.invalidUtf8Paths);
   }
 
   goOffline(): void {
@@ -135,6 +149,10 @@ export class StandInGitHub {
 
   allowWrites(): void {
     this.writesDenied = false;
+  }
+
+  rejectNextSave(): void {
+    this.rejectNextSaveValue = true;
   }
 
 
@@ -202,7 +220,7 @@ export class StandInGitHub {
       return;
     }
 
-    const tree = treeFor(this.files);
+    const tree = treeFor(this.files, this.invalidUtf8Paths);
     if (url.pathname === prefix && route.request().method() === 'GET') {
       await fulfill({ json: { id: 1, full_name: this.repo, default_branch: 'main', private: true } });
       return;
@@ -225,11 +243,17 @@ export class StandInGitHub {
           await fulfill({ status: 404, json: { message: this.lastFailure } });
           return;
         }
-        const bytes = Buffer.from(content, 'utf8');
-        await fulfill({ json: { name: path.slice(path.lastIndexOf('/') + 1), path, sha: sha1('blob', bytes), size: bytes.byteLength, content: bytes.toString('base64'), encoding: 'base64', type: 'file' } });
+        const bytes = bytesFor(path, content, this.invalidUtf8Paths);
+        await fulfill({ json: { name: path.slice(path.lastIndexOf('/') + 1), path, sha: sha1('blob', bytes), size: bytes.byteLength, content: base64Lines(bytes), encoding: 'base64', type: 'file' } });
         return;
       }
       if (request.method() === 'PUT') {
+        if (this.rejectNextSaveValue) {
+          this.rejectNextSaveValue = false;
+          this.lastFailure = 'Validation Failed';
+          await fulfill({ status: 422, json: { message: this.lastFailure, errors: [{ resource: 'Commit', code: 'custom', field: 'content', message: 'content rejected' }] } });
+          return;
+        }
         if (this.writesDenied) {
           this.lastFailure = 'Resource not accessible by integration';
           await fulfill({ status: 403, json: { message: this.lastFailure } });
@@ -248,7 +272,7 @@ export class StandInGitHub {
           await fulfill({ status: 422, json: { message: this.lastFailure, errors: [] } });
           return;
         }
-        if (!body.message || !body.content || !body.sha) {
+        if (!body.message || body.content === undefined || !body.sha) {
           this.lastFailure = 'Invalid request.';
           await fulfill({ status: 422, json: { message: this.lastFailure, errors: [] } });
           return;
@@ -286,14 +310,14 @@ export class StandInGitHub {
     const blobPrefix = `${prefix}/git/blobs/`;
     if (url.pathname.startsWith(blobPrefix)) {
       const sha = url.pathname.slice(blobPrefix.length);
-      for (const content of this.files.values()) {
-        const blobSha = sha1('blob', Buffer.from(content, 'utf8'));
+      for (const [path, content] of this.files) {
+        const bytes = bytesFor(path, content, this.invalidUtf8Paths);
+        const blobSha = sha1('blob', bytes);
         if (blobSha === sha) {
-          const bytes = Buffer.from(content, 'utf8');
           const delay = this.nextBlobDelay;
           this.nextBlobDelay = 0;
           if (delay > 0) await new Promise<void>(resolve => setTimeout(resolve, delay));
-          await fulfill({ json: { sha: blobSha, node_id: blobSha, size: bytes.byteLength, url: `https://api.github.com${url.pathname}`, content: bytes.toString('base64'), encoding: 'base64' } });
+          await fulfill({ json: { sha: blobSha, node_id: blobSha, size: bytes.byteLength, url: `https://api.github.com${url.pathname}`, content: base64Lines(bytes), encoding: 'base64' } });
           return;
         }
       }

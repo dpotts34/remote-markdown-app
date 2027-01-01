@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
-import { getBlob, getFile, GitHubError, putFile } from '../github/api';
+import { useEffect, useState } from 'preact/hooks';
+import { getBlob, GitHubError, InvalidUtf8Error } from '../github/api';
 import type { NoteFile } from '../files/file-list';
-import { readDraft, removeDraft, restoreLineEndings, type NoteDraft, writeDraft } from '../edit/drafts';
+import { readDraft, removeDraft, writeDraft, type NoteDraft } from '../edit/drafts';
+import { saveDraft } from '../edit/save';
 import { renderMarkdown } from '../markdown/render';
 import type { SavedSettings } from '../session/settings';
 
@@ -15,9 +16,9 @@ interface Props {
 
 type State =
   | { path: string; status: 'loading' }
-  | { path: string; status: 'ready'; text: string; sha: string; draft: NoteDraft | null }
+  | { path: string; status: 'ready'; text: string; sha: string; draft: NoteDraft | null; message: string }
   | { path: string; status: 'missing' }
-  | { path: string; status: 'error'; invalidUtf8: boolean };
+  | { path: string; status: 'error'; message: string };
 
 export function NoteScreen({ settings, files, path, onBack, onSaved }: Props) {
   const [state, setState] = useState<State>({ path, status: 'loading' });
@@ -25,8 +26,19 @@ export function NoteScreen({ settings, files, path, onBack, onSaved }: Props) {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [storageError, setStorageError] = useState(false);
-  const saveLock = useRef(false);
   const title = path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const updateHeight = () => document.documentElement.style.setProperty('--visible-height', `${viewport?.height ?? window.innerHeight}px`);
+    updateHeight();
+    viewport?.addEventListener('resize', updateHeight);
+    window.addEventListener('resize', updateHeight);
+    return () => {
+      viewport?.removeEventListener('resize', updateHeight);
+      window.removeEventListener('resize', updateHeight);
+    };
+  }, []);
+
   const plainText = (text: string) => text.startsWith('\uFEFF') ? text.slice(1) : text;
 
   useEffect(() => {
@@ -34,110 +46,121 @@ export function NoteScreen({ settings, files, path, onBack, onSaved }: Props) {
     setState({ path, status: 'loading' });
     const [owner, repo] = settings.repo.split('/');
     async function openNote() {
+      const draft = readDraft(settings.repo, path);
+      const file = files.find(item => item.type === 'blob' && item.path === path);
+      if (!file) {
+        if (active && draft) setState({ path, status: 'ready', text: draft.baseText, sha: draft.sha, draft, message: 'This note is unavailable from GitHub. Your draft is safe on this device.' });
+        else if (active) setState({ path, status: 'missing' });
+        return;
+      }
       try {
-        const file = files.find(item => item.type === 'blob' && item.path === path);
-        if (!file) {
-          if (active) setState({ path, status: 'missing' });
-          return;
-        }
         const text = await getBlob(owner, repo, file.sha, settings.token);
-        if (active) setState({ path, status: 'ready', text, sha: file.sha, draft: readDraft(path) });
+        if (active) setState({ path, status: 'ready', text, sha: file.sha, draft, message: draft ? 'This note has an unsaved draft.' : '' });
       } catch (error) {
-        if (active) setState({ path, status: 'error', invalidUtf8: error instanceof Error && error.message.toLowerCase().includes('utf-8') });
+        if (!active) return;
+        if (draft) {
+          const missing = error instanceof GitHubError && error.status === 404;
+          setState({ path, status: 'ready', text: draft.baseText, sha: draft.sha, draft, message: missing
+            ? 'This note is no longer available on GitHub. Your draft is safe on this device.'
+            : 'Could not load the latest note. Your draft is safe on this device.' });
+        } else if (error instanceof InvalidUtf8Error) setState({ path, status: 'error', message: 'This file is not valid UTF-8 and cannot be edited.' });
+        else setState({ path, status: 'error', message: 'This note could not be opened. Check your connection and access token.' });
       }
     }
     void openNote();
     return () => { active = false; };
   }, [settings, path]);
 
-  function persist(text: string, baseText: string, sha: string) {
-    const draft = { path, text, baseText, sha };
+  function persist(text: string) {
+    if (state.status !== 'ready') return;
+    const latest = readDraft(settings.repo, path);
+    const draft: NoteDraft = latest
+      ? { ...latest, text }
+      : { repo: settings.repo, path, text, baseText: state.text, sha: state.sha };
     const stored = writeDraft(draft);
     setStorageError(!stored);
-    if (state.status === 'ready') setState({ ...state, draft });
+    setState({ ...state, draft });
   }
 
   async function save() {
-    if (state.status !== 'ready' || saveLock.current) return;
-    const draftText = state.draft?.text ?? plainText(state.text);
-    const baseText = state.draft?.baseText ?? state.text;
-    const sha = state.draft?.sha ?? state.sha;
-    if (draftText === plainText(baseText)) {
-      removeDraft(path);
-      setState({ ...state, draft: null });
-      setEditing(false);
-      setMessage('No changes to save.');
-      return;
-    }
-    const serialized = restoreLineEndings(baseText, draftText);
-    saveLock.current = true;
+    if (state.status !== 'ready' || saving) return;
+    const draft = state.draft ?? { repo: settings.repo, path, text: plainText(state.text), baseText: state.text, sha: state.sha };
     setSaving(true);
     setMessage('Saving…');
+    let result;
     try {
-      const [owner, repo] = settings.repo.split('/');
-      let savedSha: string;
-      try {
-        savedSha = (await putFile(owner, repo, path, settings.token, sha, serialized)).content.sha;
-      } catch (error) {
-        if (!(error instanceof GitHubError) || error.status !== 409) throw error;
-        const current = await getFile(owner, repo, path, settings.token);
-        if (current.text !== serialized) throw error;
-        savedSha = current.sha;
-      }
-      const currentText = document.querySelector<HTMLTextAreaElement>('[aria-label="Note text"]')?.value ?? draftText;
-      onSaved(path, savedSha);
-      if (currentText === draftText) {
-        removeDraft(path);
-        setState({ path, status: 'ready', text: serialized, sha: savedSha, draft: null });
-        setEditing(false);
-      } else {
-        const nextDraft = { path, text: currentText, baseText: serialized, sha: savedSha };
-        const stored = writeDraft(nextDraft);
-        setStorageError(!stored);
-        setState({ path, status: 'ready', text: serialized, sha: savedSha, draft: stored ? nextDraft : null });
-      }
-      setMessage('Saved.');
-    } catch (error) {
-      if (error instanceof GitHubError && error.status === 409) setMessage('This note changed on GitHub. Your draft is kept; open the note again before retrying.');
-      else if (error instanceof GitHubError && (error.status === 403 || error.status === 404)) setMessage('GitHub did not allow this save. Check that your token has Contents write access. Your draft is kept.');
-      else setMessage('Could not save. Check your connection and try again. Your draft is kept.');
-    } finally {
-      saveLock.current = false;
+      result = await saveDraft(draft, settings.token);
+    } catch {
+      setMessage('Could not prepare this save. Your draft is safe.');
       setSaving(false);
+      return;
     }
+    if (result.type === 'saved') {
+      onSaved(path, result.sha);
+      const latest = readDraft(settings.repo, path);
+      if (latest && latest.text !== result.sentText) {
+        const rebased = { ...latest, baseText: result.text, sha: result.sha, lastSentHash: undefined };
+        setStorageError(!writeDraft(rebased));
+        setState(current => current.path === path && current.status === 'ready'
+          ? { ...current, text: result.text, sha: result.sha, draft: rebased, message: 'Saved. Newer edits are still a draft.' }
+          : current);
+      } else {
+        const removed = removeDraft(settings.repo, path);
+        setStorageError(!removed);
+        setState(current => current.path === path && current.status === 'ready'
+          ? { ...current, text: result.text, sha: result.sha, draft: removed ? null : latest, message: removed ? 'Saved.' : 'Saved, but browser storage could not remove the old draft.' }
+          : current);
+        if (removed) setEditing(false);
+      }
+      setMessage('');
+    } else if (result.type === 'unchanged') {
+      const removed = removeDraft(settings.repo, path);
+      setStorageError(!removed);
+      setState(current => current.path === path && current.status === 'ready'
+        ? { ...current, draft: removed ? null : current.draft, message: removed ? '' : 'No changes; browser storage could not remove the old draft.' }
+        : current);
+      if (removed) setEditing(false);
+      setMessage(removed ? 'No changes to save.' : 'No changes to save.');
+    } else if (result.type === 'conflict') setMessage('This note changed on GitHub since your draft began. Your draft is safe; combining changes is not available here yet.');
+    else if (result.type === 'deleted') setMessage('This note was deleted on GitHub. Your draft is safe on this device.');
+    else if (result.type === 'permission') setMessage('GitHub refused this save. Check that your token has Contents write access. Your draft is safe.');
+    else if (result.type === 'rejected') setMessage('GitHub rejected this save. Your draft is safe; check the file and try again.');
+    else setMessage('Could not save. Check your connection and try again. Your draft is safe.');
+    setSaving(false);
   }
 
   function discard() {
-    removeDraft(path);
-    setStorageError(false);
-    if (state.status === 'ready') setState({ ...state, draft: null });
-    setEditing(false);
-    setMessage('Draft discarded.');
+    if (!window.confirm('Discard this draft? This cannot be undone.')) return;
+    const removed = removeDraft(settings.repo, path);
+    setStorageError(!removed);
+    if (state.status === 'ready') setState({ ...state, draft: null, message: removed ? '' : 'Could not remove the draft from browser storage.' });
+    if (removed) setEditing(false);
+    setMessage(removed ? 'Draft discarded.' : 'Could not remove the draft from browser storage.');
   }
 
   if (state.path !== path || state.status === 'loading') return <main class="panel loading-panel"><p>Opening note…</p></main>;
-  if (state.status === 'missing') return <main class="panel note-panel"><p role="alert" class="error">This note does not exist.</p><button onClick={onBack}>Back to folder</button></main>;
-  if (state.status === 'error') return <main class="panel note-panel"><p role="alert" class="error">{state.invalidUtf8 ? 'This file is not valid UTF-8 and cannot be edited.' : 'This note could not be opened. Check your connection and access token.'}</p><button onClick={onBack}>Back to folder</button></main>;
+  if (state.status === 'missing') return <main class="panel note-panel"><p role="alert" class="error">This note does not exist and has no saved draft.</p><button onClick={onBack}>Back to folder</button></main>;
+  if (state.status === 'error') return <main class="panel note-panel"><p role="alert" class="error">{state.message}</p><button onClick={onBack}>Back to folder</button></main>;
   const text = state.draft?.text ?? plainText(state.text);
   return <main class="panel note-panel">
     <header class="screen-header note-header">
       <button class="back-button" onClick={onBack} aria-label="Back to folder">‹</button>
       <h1>{title}</h1>
     </header>
-    {state.draft && !editing && <p class="draft-indicator">This note has an unsaved draft.</p>}
+    {(state.message || state.draft && !editing) && <p role="status" class="draft-indicator">{state.message || 'This note has an unsaved draft.'}</p>}
     {editing ? <>
       <label class="editor-label" for="note-text">Note text</label>
-      <textarea id="note-text" aria-label="Note text" value={text} onInput={(event) => persist((event.currentTarget as HTMLTextAreaElement).value, state.draft?.baseText ?? state.text, state.draft?.sha ?? state.sha)} />
-      {storageError && <p role="alert" class="error">Could not keep this draft on your phone. Free storage space or check browser storage settings.</p>}
-      {message && <p role="status">{message}</p>}
       <div class="edit-actions">
         <button onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
         {state.draft && <button class="secondary-button" onClick={discard} disabled={saving}>Discard draft</button>}
       </div>
+      <textarea id="note-text" aria-label="Note text" value={text} onInput={(event) => persist((event.currentTarget as HTMLTextAreaElement).value)} />
+      {storageError && <p role="alert" class="error">Could not keep this draft on your phone. Free storage space or check browser storage settings.</p>}
+      {message && <p role="status">{message}</p>}
     </> : <>
       <div class="note-actions"><button onClick={() => { setEditing(true); setMessage(''); }} disabled={saving}>Edit</button>{state.draft && <button class="secondary-button" onClick={discard}>Discard draft</button>}</div>
       {message && <p role="status">{message}</p>}
-      <article class="markdown-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(state.text) }} />
+      <article class="markdown-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(state.draft ? state.draft.text : state.text) }} />
     </>}
   </main>;
 }
