@@ -26,6 +26,8 @@ export function embedPlaceholders(md: MarkdownIt): void {
       link.attrSet('class', 'internal-link');
       state.push('text', '', 0).content = target;
       state.push('link_close', 'a', -1);
+    } else if (!silent && !/\.[^/]+$/.test(targetPath)) {
+      state.push('text', '', 0).content = `![[${target}]]`;
     } else if (!silent) {
       const image = state.push('image', 'img', 0);
       image.attrSet('src', target);
