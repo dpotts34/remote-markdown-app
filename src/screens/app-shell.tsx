@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { type LoadedFileList } from '../files/file-list';
 import { RepositoryFileList, useRepositoryFileList } from '../files/repository-file-list';
 import { readRoute, routeTo, type Route } from '../routes/router';
@@ -38,6 +38,8 @@ export function AppShell() {
   const [route, setRoute] = useState(readRoute);
   const [needsToken, setNeedsToken] = useState(false);
   const [offline, setOffline] = useState(false);
+  // The connection can return before the handlers below are set up again with new state.
+  const offlineNow = useRef(false);
   const [retrySignal, setRetrySignal] = useState(0);
   const [signOutDrafts, setSignOutDrafts] = useState<Array<{ repo: string; path: string }> | null>(null);
   const [signingOut, setSigningOut] = useState(false);
@@ -45,9 +47,13 @@ export function AppShell() {
   useEffect(() => observeScrollPositions(), []);
   useEffect(() => {
     const expired = () => { if (settings) setNeedsToken(true); };
-    const disconnected = () => setOffline(true);
+    const disconnected = () => {
+      offlineNow.current = true;
+      setOffline(true);
+    };
     const online = () => {
-      if (!offline) return;
+      if (!offlineNow.current) return;
+      offlineNow.current = false;
       setOffline(false);
       setRetrySignal(value => value + 1);
     };
@@ -61,7 +67,7 @@ export function AppShell() {
       removeEventListener('remote-markdown-online', online);
       removeEventListener('online', online);
     };
-  }, [settings, offline]);
+  }, [settings]);
 
   // iOS doesn't always report that the connection is back. Any reply from GitHub does.
   useEffect(() => {

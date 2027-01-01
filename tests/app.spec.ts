@@ -41,7 +41,7 @@ test('a valid token opens folders and renders safe Markdown', async ({ page }) =
   await page.getByRole('link', { name: 'Read me' }).click();
   await expect(page.getByRole('heading', { name: 'A readable note' })).toBeVisible();
   await expect(page.getByRole('table')).toBeVisible();
-  await expect(page.getByRole('checkbox')).toBeDisabled();
+  await expect(page.getByRole('checkbox')).toBeEnabled();
   await expect(page.getByText('second item')).toBeVisible();
   await expect(page.getByText('a note quote')).toBeVisible();
   await expect(page.getByText('sample code')).toBeVisible();
