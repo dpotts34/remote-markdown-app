@@ -111,18 +111,24 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
         : current);
       return;
     }
+    if (file.sha === (draft?.sha ?? state.sha)) return;
     void getBlob(owner, repo, file.sha, settings.token).then(text => {
       if (!active) return;
       const latestDraft = readDraft(settings.repo, path);
       setState(current => current.status === 'ready' && current.path === path
         ? latestDraft
-          ? { ...current, draft: latestDraft, message: 'This note changed on GitHub. Your draft is safe on this device.' }
+          ? { ...current, draft: latestDraft, message: file.sha === latestDraft.sha
+            ? current.message
+            : 'This note changed on GitHub. Your draft is safe on this device.' }
           : { ...current, text, sha: file.sha, message: '' }
         : current);
-    }).catch(() => {
+    }).catch(error => {
       if (!active) return;
+      const missing = error instanceof GitHubError && error.status === 404;
       setState(current => current.status === 'ready' && current.path === path
-        ? { ...current, message: 'This note is no longer available on GitHub. Your draft is safe on this device.' }
+        ? { ...current, message: missing
+          ? draft ? 'This note is no longer available on GitHub. Your draft is safe on this device.' : 'This note is no longer available on GitHub.'
+          : draft ? 'Refresh failed. Your draft is safe on this device.' : 'Refresh failed. Check your connection and try again.' }
         : current);
     });
     return () => { active = false; };

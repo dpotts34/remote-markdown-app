@@ -43,7 +43,12 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
     setRefreshing(true);
     const [owner, repo] = settings.repo.split('/');
     try {
-      const result = await loadFileList(owner, repo, settings.branch, settings.token);
+      let commitAtRequest = known.current?.commitSha;
+      let result = await loadFileList(owner, repo, settings.branch, settings.token);
+      while (known.current?.commitSha !== commitAtRequest) {
+        commitAtRequest = known.current?.commitSha;
+        result = await loadFileList(owner, repo, settings.branch, settings.token);
+      }
       setFiles(result.files);
       setTruncated(result.truncated);
       known.current = { commitSha: result.commitSha, etag: result.etag };

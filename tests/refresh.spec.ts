@@ -56,6 +56,33 @@ test('checks again when visible and on the minute, but stays quiet while hidden'
   await expect(page.getByText('Changes available')).toBeVisible();
 });
 
+test('refreshing an unchanged note does not say the draft changed', async ({ page }) => {
+  const github = new StandInGitHub();
+  let blobReplies = 0;
+  page.on('response', response => { if (response.url().includes('/git/blobs/')) blobReplies += 1; });
+  await enterRepo(page, github);
+  await openNote(page);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Note text').fill('# Unchanged draft');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  expect(blobReplies).toBe(1);
+  await expect(page.getByLabel('Note text')).toHaveValue('# Unchanged draft');
+  await expect(page.getByText('This note changed on GitHub', { exact: false })).toHaveCount(0);
+});
+
+test('refreshing an unchanged note does not download the note again', async ({ page }) => {
+  const github = new StandInGitHub();
+  await enterRepo(page, github);
+  await openNote(page);
+  const blobCount = github.requests.filter(request => request.path.includes('/git/blobs/')).length;
+  github.delayNextBlob(200);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  await page.waitForTimeout(300);
+  expect(github.requests.filter(request => request.path.includes('/git/blobs/'))).toHaveLength(blobCount);
+});
+
 test('refresh updates the file list while keeping a note draft untouched', async ({ page }) => {
   const github = new StandInGitHub();
   await enterRepo(page, github);
@@ -93,6 +120,29 @@ test('pulling down at the top refreshes the open note', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Refreshed by gesture' })).toBeVisible();
 });
 
+test('a save during refresh keeps the newly saved file SHA', async ({ page }) => {
+  const github = new StandInGitHub();
+  await enterRepo(page, github);
+  await openNote(page);
+  github.delayNextTree(2000);
+  const treeCount = () => github.requests.filter(request => request.path.includes('/git/trees/')).length;
+  const before = treeCount();
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect.poll(treeCount).toBe(before + 1);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Note text').fill('# Save won the race');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('heading', { name: 'Save won the race' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('link', { name: 'Read me' }).click();
+  await expect(page.getByRole('heading', { name: 'Save won the race' })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Note text').fill('# Saved after refresh');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('heading', { name: 'Saved after refresh' })).toBeVisible();
+});
+
 test('a successful save advances the known commit without showing the change indicator', async ({ page }) => {
   const github = new StandInGitHub();
   await enterRepo(page, github);
@@ -117,6 +167,19 @@ test('a failed refresh keeps the current note on screen and can be retried', asy
   github.goOnline();
   await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(page.getByRole('heading', { name: 'New GitHub text' })).toBeVisible();
+});
+
+test('a failed note read during refresh keeps content and does not claim the note is gone', async ({ page }) => {
+  const github = new StandInGitHub();
+  await enterRepo(page, github);
+  await openNote(page);
+  github.changeFromElsewhere('Folder/Read me.md', '# New remote version');
+  github.failNextBlobRead(500);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByRole('heading', { name: 'A readable note' })).toBeVisible();
+  await expect(page.getByText('Refresh failed', { exact: false })).toBeVisible();
+  await expect(page.getByText('no longer available on GitHub', { exact: false })).toHaveCount(0);
+  await expect(page.getByText('draft', { exact: false })).toHaveCount(0);
 });
 
 test('a moved note can be opened at its new path and the old route stays readable', async ({ page }) => {

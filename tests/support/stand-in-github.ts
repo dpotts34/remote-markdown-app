@@ -109,6 +109,8 @@ export class StandInGitHub {
   private nextBlobDelay = 0;
   private nextSaveDelay = 0;
   private nextFileReadDelay = 0;
+  private nextTreeDelay = 0;
+  private nextBlobFailure: number | null = null;
   private loseSaveReply = false;
   private writesDenied = false;
   private rejectNextSaveValue = false;
@@ -138,6 +140,9 @@ export class StandInGitHub {
   delayNextBlob(milliseconds: number): void {
     this.nextBlobDelay = milliseconds;
   }
+  failNextBlobRead(status = 500): void {
+    this.nextBlobFailure = status;
+  }
 
   delayNextSave(milliseconds: number): void {
     this.nextSaveDelay = milliseconds;
@@ -146,6 +151,10 @@ export class StandInGitHub {
   delayNextFileRead(milliseconds: number): void {
     this.nextFileReadDelay = milliseconds;
   }
+  delayNextTree(milliseconds: number): void {
+    this.nextTreeDelay = milliseconds;
+  }
+
 
   loseNextSaveReply(): void {
     this.loseSaveReply = true;
@@ -241,6 +250,9 @@ export class StandInGitHub {
       return;
     }
     if (url.pathname === `${prefix}/git/trees/${tree.root.sha}` && url.searchParams.get('recursive') === '1') {
+      const delay = this.nextTreeDelay;
+      this.nextTreeDelay = 0;
+      if (delay > 0) await new Promise<void>(resolve => setTimeout(resolve, delay));
       await fulfill({ json: { sha: tree.root.sha, truncated: this.truncated, tree: tree.entries } });
       return;
     }
@@ -352,6 +364,13 @@ export class StandInGitHub {
         const bytes = blobBytes(content);
         const blobSha = sha1('blob', bytes);
         if (blobSha === sha) {
+          const failure = this.nextBlobFailure;
+          this.nextBlobFailure = null;
+          if (failure !== null) {
+            this.lastFailure = failure === 404 ? 'Not Found' : 'Service Unavailable';
+            await fulfill({ status: failure, json: { message: this.lastFailure } });
+            return;
+          }
           const delay = this.nextBlobDelay;
           this.nextBlobDelay = 0;
           if (delay > 0) await new Promise<void>(resolve => setTimeout(resolve, delay));
