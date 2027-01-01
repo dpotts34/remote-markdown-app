@@ -18,38 +18,116 @@ export interface RepoTree {
   truncated: boolean;
 }
 
+export type FailureKind = 'unauthorized' | 'forbidden' | 'not-found' | 'hourly-limit' | 'short-limit' | 'server' | 'offline' | 'timeout' | 'other';
+
 export class GitHubError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly kind: FailureKind = classifyStatus(status, message)) {
     super(message);
     this.name = 'GitHubError';
   }
 }
 
+function classifyStatus(status: number, message: string): FailureKind {
+  if (status === 401) return 'unauthorized';
+  if (status === 404) return 'not-found';
+  if ((status === 403 || status === 429) && /secondary rate limit|abuse detection|rate limit/i.test(message)) return 'short-limit';
+  if (status === 403) return 'forbidden';
+  if (status === 429) return 'short-limit';
+  if (status >= 500) return 'server';
+  return 'other';
+}
+
+let blockedUntil = 0;
+let blockedKind: FailureKind = 'hourly-limit';
+let rateLimitMessage = '';
+const activeControllers = new Set<AbortController>();
+let offlineDetected = false;
+export function retryMessage(): string { return rateLimitMessage; }
+
+export function abortPendingRequests(): void {
+  for (const controller of activeControllers) controller.abort();
+  activeControllers.clear();
+}
+
+async function waitForRateLimit(): Promise<void> {
+  if (blockedUntil > Date.now()) throw new GitHubError(403, '', blockedKind);
+  blockedUntil = 0;
+  rateLimitMessage = '';
+}
+
 async function github<T>(path: string, token: string, method = 'GET', body?: unknown): Promise<T> {
-  const response = await fetch(`https://api.github.com${path}`, {
-    method,
-    headers: {
-      Accept: 'application/vnd.github+json',
-      Authorization: `Bearer ${token}`,
-      'X-GitHub-Api-Version': '2022-11-28',
-      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    cache: 'no-store',
-    credentials: 'omit',
-    referrerPolicy: 'no-referrer',
-  });
-  if (!response.ok) {
-    let message = '';
-    try {
-      const body = await response.json() as { message?: string };
-      message = body.message ?? '';
-    } catch {
-      // Keep the user-facing error independent of response formatting.
+  await waitForRateLimit();
+  const controller = new AbortController();
+  activeControllers.add(controller);
+  const timeout = setTimeout(() => controller.abort(), method === 'PUT' ? 60_000 : 20_000);
+  let response: Response;
+  try {
+    response = await fetch(`https://api.github.com${path}`, {
+      method,
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Bearer ${token}`,
+        'X-GitHub-Api-Version': '2022-11-28',
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      cache: 'no-store',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      signal: controller.signal,
+    });
+  } catch {
+    clearTimeout(timeout);
+    activeControllers.delete(controller);
+    const kind = controller.signal.aborted ? 'timeout' : 'offline';
+    if (kind === 'offline' && (method !== 'PUT' || !navigator.onLine)) {
+      offlineDetected = true;
+      window.dispatchEvent(new Event('remote-markdown-offline'));
     }
-    throw new GitHubError(response.status, message);
+    throw new GitHubError(0, '', kind);
   }
-  return await response.json() as T;
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    if (controller.signal.aborted) throw new GitHubError(0, '', 'timeout');
+  } finally {
+    clearTimeout(timeout);
+    activeControllers.delete(controller);
+  }
+  if (!response.ok) {
+    const message = (data as { message?: string } | undefined)?.message ?? '';
+    const remaining = response.headers.get('x-ratelimit-remaining');
+    const reset = Number(response.headers.get('x-ratelimit-reset')) * 1000;
+    const retryAfterHeader = response.headers.get('retry-after');
+    const retryAfterSeconds = Number(retryAfterHeader);
+    const retryAfter = Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+      ? retryAfterSeconds * 1000
+      : retryAfterHeader ? Date.parse(retryAfterHeader) - Date.now() : 0;
+    let kind = classifyStatus(response.status, message);
+    if ((response.status === 403 || response.status === 429) && remaining === '0' && Number.isFinite(reset) && reset > Date.now()) {
+      kind = 'hourly-limit';
+      blockedKind = kind;
+      blockedUntil = Math.max(blockedUntil, reset);
+    } else if ((response.status === 403 || response.status === 429) && retryAfter > 0) {
+      kind = 'short-limit';
+      blockedKind = kind;
+      blockedUntil = Math.max(blockedUntil, Date.now() + retryAfter);
+    } else if ((response.status === 403 || response.status === 429) && /secondary rate limit|abuse detection/i.test(message)) {
+      kind = 'short-limit';
+      blockedKind = kind;
+      blockedUntil = Math.max(blockedUntil, Date.now() + 60_000);
+    }
+    if (blockedUntil > Date.now()) rateLimitMessage = `GitHub is limiting requests. Try again at ${new Date(blockedUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`;
+    const error = new GitHubError(response.status, message, kind);
+    if (kind === 'unauthorized') window.dispatchEvent(new Event('remote-markdown-unauthorized'));
+    throw error;
+  }
+  if (offlineDetected) {
+    offlineDetected = false;
+    window.dispatchEvent(new Event('remote-markdown-online'));
+  }
+  return data as T;
 }
 
 function repoPath(owner: string, repo: string): string {

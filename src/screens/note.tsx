@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { getBlob, GitHubError } from '../github/api';
 import { isTextFile, type NoteFile } from '../files/file-list';
 import { readDraft, removeDraft, writeDraft, type NoteDraft } from '../edit/drafts';
@@ -11,6 +11,7 @@ import { renderMarkdownAsync } from '../markdown/render';
 import { finishScrollRestore, restoreScrollPosition } from '../routes/scroll';
 import { toggleTaskMarker } from '../markdown/toggle-task-marker';
 import { NotTextError } from '../files/text-content';
+import { failureMessage } from '../session/failures';
 import type { SavedSettings } from '../session/settings';
 
 interface Props {
@@ -20,6 +21,7 @@ interface Props {
   heading?: string;
   onBack(): void;
   onSaved(path: string, sha: string): void;
+  retrySignal: number;
 }
 
 type State =
@@ -37,7 +39,7 @@ interface RenderedContent {
   version: number;
 }
 
-export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: Props) {
+export function NoteScreen({ settings, files, path, heading, onBack, onSaved, retrySignal }: Props) {
   const [state, setState] = useState<State>({ path, status: 'loading' });
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -53,7 +55,7 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
   const source = state.status === 'ready' ? (state.draft?.text ?? state.text) : '';
   const displayText = source.startsWith('\uFEFF') ? source.slice(1) : source;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!editing) return;
     const viewport = window.visualViewport;
     const updateHeight = () => document.documentElement.style.setProperty('--visible-height', `${viewport?.height ?? window.innerHeight}px`);
@@ -68,6 +70,7 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
   }, [editing]);
 
   useEffect(() => {
+    if (state.path === path && state.status === 'ready') return;
     let active = true;
     setState({ path, status: 'loading' });
     const [owner, repo] = settings.repo.split('/');
@@ -93,12 +96,12 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
             : 'Could not load the latest note. Your draft is safe on this device.' });
         } else if (error instanceof NotTextError) setState({ path, status: 'unsupported' });
         else if (error instanceof GitHubError && error.status === 404) setState({ path, status: 'missing' });
-        else setState({ path, status: 'error', message: 'This note could not be opened. Check your connection and access token.' });
+        else setState({ path, status: 'error', message: failureMessage(error, 'read') });
       }
     }
     void openNote();
     return () => { active = false; };
-  }, [settings, path]);
+  }, [settings.repo, path, retrySignal]);
 
   useEffect(() => {
     if (state.status !== 'ready' || editing || (rendered?.path === path && rendered.source === displayText && rendered.files === files)) return;
@@ -217,9 +220,9 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
       setMessage('No changes to save.');
     } else if (result.type === 'conflict') setMessage('This note changed on GitHub since your draft began. Your draft is safe; combining changes is not available here yet.');
     else if (result.type === 'deleted') setMessage('This note was deleted on GitHub. Your draft is safe on this device.');
-    else if (result.type === 'permission') setMessage('GitHub refused this save. Check that your token has Contents write access. Your draft is safe.');
+    else if (result.type === 'permission') setMessage('This token cannot save changes. Check that it has Contents write access. Your draft is safe.');
     else if (result.type === 'rejected') setMessage('GitHub rejected this save. Your draft is safe; check the file and try again.');
-    else setMessage('Could not save. Check your connection and try again. Your draft is safe.');
+    else setMessage(failureMessage(result.type === 'failed' ? result.error : null, 'save'));
     setSaving(false);
   }
 
