@@ -38,7 +38,7 @@ test('expired token recovery keeps the same open editor and draft', async ({ pag
   await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
   await page.getByRole('button', { name: 'Connect repository' }).click();
   await expect(page.getByLabel('Note text')).toHaveValue('unsaved text across token replacement');
-  expect(github.requests.filter(request => request.path.endsWith('/git/trees/main'))).toHaveLength(1);
+  expect(github.requests.filter(request => request.path.endsWith(`/git/trees/${github.headCommitSha()}`))).toHaveLength(1);
 });
 
 test('hourly and short-term limits stop requests and show local retry times', async ({ page }) => {

@@ -101,7 +101,7 @@ test('file-list failures keep the session and can be retried', async ({ page }) 
   const github = await connected(page);
   github.goOffline();
   await page.reload();
-  await expect(page.getByRole('alert')).toContainText('Could not load the file list');
+  await expect(page.getByRole('alert')).toContainText('You’re offline. Reconnect to continue.');
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('remote-markdown-settings'))).toContain(FIXTURE_TOKEN);
   github.goOnline();
