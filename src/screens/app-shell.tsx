@@ -8,6 +8,8 @@ import { readSettings, saveSettings, type SavedSettings } from '../session/setti
 import { abortPendingRequests, getRepository } from '../github/api';
 import { waitForRunningSave } from '../edit/save';
 import { NoteScreen } from './note';
+import { PdfScreen } from './pdf';
+import { ImageScreen } from './image';
 import { SearchScreen } from './search';
 import { SessionScreen } from './session';
 import { CreateNoteScreen } from './create-note';
@@ -33,13 +35,22 @@ function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }
     {truncated && <p role="alert" class="error incomplete-warning">GitHub returned an incomplete file list. Some notes or folders may be missing.</p>}
     {route.screen === 'create'
       ? <CreateNoteScreen key={`${route.folder}/${route.title ?? ''}`} settings={settings} files={files} folder={route.folder} title={route.title} onBack={() => routeTo('folder', route.folder)} onSaved={addFile} />
+      : route.screen === 'image'
+      ? <ImageScreen settings={settings} files={files} path={route.path} onBack={() => {
+          const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
+          goBack(() => routeTo('folder', parent));
+        }} />
       : route.screen === 'note'
       ? <NoteScreen key={route.path} settings={settings} files={files} path={route.path} heading={route.heading} retrySignal={retrySignal} onCreate={createForPath} onBack={() => {
           const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
           goBack(() => routeTo('folder', parent));
         }} onSaved={updateSha} />
-      : <SearchScreen files={files} query={route.screen === 'search' ? route.query : ''} folder={route.screen === 'search' ? route.folder : route.screen === 'folder' ? route.path : ''} showHidden={settings.showHidden} onHiddenChange={showHidden => onSettings({ ...settings, showHidden })} onQueryChange={onQueryChange} onCreate={folder => routeToCreate(folder)} draftPaths={draftPaths} onOpen={(nextPath, isFolder) => draftPaths.has(nextPath) ? createForPath(nextPath) : routeTo(isFolder ? 'folder' : 'note', nextPath)} />}
-。
+      : route.screen === 'pdf'
+        ? <PdfScreen settings={settings} files={files} path={route.path} page={route.page} onBack={() => {
+            const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
+            goBack(() => routeTo('folder', parent));
+          }} />
+        : <SearchScreen files={files} query={route.screen === 'search' ? route.query : ''} folder={route.screen === 'search' ? route.folder : route.screen === 'folder' ? route.path : ''} showHidden={settings.showHidden} onHiddenChange={showHidden => onSettings({ ...settings, showHidden })} onQueryChange={onQueryChange} onCreate={folder => routeToCreate(folder)} draftPaths={draftPaths} onOpen={(nextPath, isFolder) => draftPaths.has(nextPath) ? createForPath(nextPath) : routeTo(isFolder ? 'folder' : nextPath.toLowerCase().endsWith('.pdf') ? 'pdf' : /\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|heic)$/i.test(nextPath) ? 'image' : 'note', nextPath)} />}
   </>;
 }
 
