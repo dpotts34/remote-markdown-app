@@ -30,7 +30,14 @@ function appServiceWorker(): Plugin {
       const source = `const CACHE = ${JSON.stringify(`${cacheVersion}-${version}`)};
 const FILES = ${JSON.stringify(files)};
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES)));
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await Promise.all(FILES.map(async file => {
+      const response = await fetch(new Request(file, { cache: 'reload' }));
+      if (!response.ok) throw new Error('Could not precache an app file.');
+      await cache.put(file, response);
+    }));
+  })());
 });
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('remote-markdown-app-') && key !== CACHE).map(key => caches.delete(key)))));

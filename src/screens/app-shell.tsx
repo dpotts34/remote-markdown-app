@@ -26,17 +26,6 @@ export function AppShell() {
   const [settings, setSettings] = useState<SavedSettings | null>(readSettings);
   const [initialFiles, setInitialFiles] = useState<NoteFile[] | null>(null);
   const [route, setRoute] = useState(readRoute);
-  const [offline, setOffline] = useState(!navigator.onLine);
-
-  useEffect(() => {
-    const update = () => setOffline(!navigator.onLine);
-    addEventListener('online', update);
-    addEventListener('offline', update);
-    return () => {
-      removeEventListener('online', update);
-      removeEventListener('offline', update);
-    };
-  }, []);
 
   useEffect(() => {
     const update = () => setRoute(readRoute());
@@ -50,14 +39,11 @@ export function AppShell() {
     routeTo('folder');
   }
 
-  if (offline && !settings) return <main class="panel offline-screen"><h1>You’re offline</h1><p>Connect to the internet, then try again.</p><button type="button" onClick={() => location.reload()}>Try again</button></main>;
+
   if (!settings) return <SessionScreen initialRepo="" initialToken="" onConnected={connected} />;
   if (route.screen === 'setup') {
     routeTo('folder');
     return <main class="panel loading-panel"><p>Loading your notes…</p></main>;
   }
-  return <>
-    <RepositoryFileList settings={settings} initialFiles={initialFiles}><RouteScreen settings={settings} route={route} /></RepositoryFileList>
-    {offline && <p role="status" class="offline-banner">You’re offline. Connect to the internet to retry.</p>}
-  </>;
+  return <RepositoryFileList settings={settings} initialFiles={initialFiles}><RouteScreen settings={settings} route={route} /></RepositoryFileList>;
 }

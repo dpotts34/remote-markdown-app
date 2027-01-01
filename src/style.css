@@ -65,10 +65,7 @@ button:disabled { opacity: .65; cursor: wait; }
 .small-note { margin: 17px 0 0; }
 .home-hint { margin-top: 12px; }
 .offline-message { color: var(--text-muted); margin: 0 0 12px; }
-.offline-screen { margin: clamp(12px, 5vh, 54px) auto; max-width: 540px; }
-.offline-screen p { color: var(--text-muted); }
-.offline-screen button { width: 100%; }
-.offline-banner { max-width: 720px; margin: 0 auto 12px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text-muted); font-size: .9rem; }
+
 .retry-button { width: 100%; margin-top: 9px; background: var(--accent-soft); color: var(--link); }
 .error { color: var(--error-text); background: var(--error-surface); border: 1px solid var(--error-border); padding: 11px 12px; border-radius: 9px; }
 .browse-panel, .note-panel { margin: 10px 0; }
@@ -91,15 +88,7 @@ button:disabled { opacity: .65; cursor: wait; }
 .markdown-body p, .markdown-body ul, .markdown-body ol, .markdown-body blockquote { margin: .8em 0; }
 .markdown-body ul, .markdown-body ol { padding-left: 1.5rem; }
 .markdown-body blockquote { margin-left: 0; padding: 2px 14px; border-left: 3px solid var(--focus); color: var(--text-subtle); }
-.markdown-callout { margin: 1rem 0; padding: 12px 14px; border: 1px solid var(--border); border-inline-start: 4px solid var(--accent); border-radius: 10px; background: var(--surface-raised); }
-.markdown-callout-title { font-weight: 700; color: var(--text); }
-.markdown-callout-content { color: var(--text-muted); }
-.callout-warning, .callout-danger, .callout-error { border-inline-start-color: var(--error-text); }
-.callout-success, .callout-tip, .callout-important { border-inline-start-color: var(--accent); }
-.markdown-properties { padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-raised); color: var(--text-muted); }
-.internal-link.is-missing { color: var(--text-subtle); text-decoration-style: dashed; }
-.obsidian-tag { display: inline-block; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--link); font-size: .9em; }
-.markdown-body a[id], .markdown-body [id] { scroll-margin-top: 1rem; }
+
 .markdown-body pre { overflow-x: auto; padding: 14px; background: var(--surface-raised); border-radius: 9px; font-size: .88rem; }
 .markdown-body code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; }
 .markdown-body table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
