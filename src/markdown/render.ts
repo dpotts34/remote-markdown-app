@@ -1,4 +1,4 @@
-import MarkdownIt from 'markdown-it';
+import MarkdownIt, { type Token } from 'markdown-it';
 import taskLists from 'markdown-it-task-lists';
 import DOMPurify from 'dompurify';
 import type { NoteFile } from '../files/file-list';
@@ -52,12 +52,8 @@ function propertiesBlock(source: string): { source: string; properties: string; 
     const value = item[2].replace(/^['"]|['"]$/g, '').trim();
     values.push(`<dt>${escapeHtml(item[1])}</dt><dd>${escapeHtml(value)}</dd>`);
   }
-};
-markdown.renderer.rules.link_open = (tokens, index, options, _environment, renderer) => {
-  tokens[index].attrSet('target', '_blank');
-  tokens[index].attrSet('rel', 'noopener noreferrer');
-  return renderer.renderToken(tokens, index, options);
-};
+  return { source: source.slice(match[0].length), properties: values.length ? `<details class="markdown-properties"><summary>Properties</summary><dl>${values.join('')}</dl></details>` : '', lineOffset: match[0].split(/\r?\n/).length - 1 };
+}
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!);
@@ -94,5 +90,5 @@ function sanitize(rendered: string): string {
     ALLOWED_ATTR: ['href', 'target', 'rel', 'type', 'checked', 'disabled', 'class', 'id', 'open', 'data-source-line', 'xmlns', 'viewBox', 'd', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height', 'fill', 'stroke', 'stroke-width', 'points', 'transform', 'clip-path', 'role', 'aria-label', 'aria-roledescription', 'focusable', 'preserveAspectRatio', 'encoding', 'stroke-linecap', 'text-anchor', 'data-id'],
     FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed'],
     FORBID_ATTR: ['style'],
-  }).replace(/<input type="checkbox"/g, '<input type="checkbox" disabled');
+  }).replace(/<input type=\"checkbox\"/g, '<input type=\"checkbox\" disabled');
 }
