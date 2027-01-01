@@ -1,3 +1,5 @@
+import { decodeTextContent, NotTextError } from '../files/text-content';
+
 export interface RepoInfo {
   default_branch: string;
 }
@@ -62,27 +64,17 @@ export async function getTree(owner: string, repo: string, branch: string, token
   return github<RepoTree>(`${repoPath(owner, repo)}/git/trees/${encodeURIComponent(branch)}?recursive=1`, token);
 }
 
-export class InvalidUtf8Error extends Error {
-  constructor() {
-    super('File is not valid UTF-8.');
-    this.name = 'InvalidUtf8Error';
-  }
-}
-
-function decodeBase64Text(content: string): string {
+function decodeBase64Bytes(content: string): Uint8Array {
   const binary = atob(content.replaceAll(String.fromCharCode(10), '').replaceAll(String.fromCharCode(13), ''));
-  const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
-  try {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-  } catch {
-    throw new InvalidUtf8Error();
-  }
+  return Uint8Array.from(binary, character => character.charCodeAt(0));
 }
 
 export async function getBlob(owner: string, repo: string, sha: string, token: string): Promise<string> {
   const blob = await github<{ encoding: string; content: string }>(`${repoPath(owner, repo)}/git/blobs/${encodeURIComponent(sha)}`, token);
   if (blob.encoding !== 'base64') throw new Error('GitHub returned an unsupported file format.');
-  return decodeBase64Text(blob.content);
+  const text = decodeTextContent(decodeBase64Bytes(blob.content));
+  if (text === null) throw new NotTextError();
+  return text;
 }
 
 export interface SavedContent {
@@ -105,7 +97,9 @@ function contentPath(owner: string, repo: string, path: string): string {
 export async function getFile(owner: string, repo: string, path: string, token: string): Promise<{ text: string; sha: string }> {
   const file = await github<{ content: string; encoding: string; sha: string }>(contentPath(owner, repo, path), token);
   if (file.encoding !== 'base64') throw new Error('GitHub returned an unsupported file format.');
-  return { text: decodeBase64Text(file.content), sha: file.sha };
+  const text = decodeTextContent(decodeBase64Bytes(file.content));
+  if (text === null) throw new NotTextError();
+  return { text, sha: file.sha };
 }
 
 export async function putFile(owner: string, repo: string, path: string, token: string, sha: string, text: string): Promise<SavedContent> {

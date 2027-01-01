@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'preact/hooks';
-import { getBlob, GitHubError, InvalidUtf8Error } from '../github/api';
+import { getBlob, GitHubError } from '../github/api';
 import type { NoteFile } from '../files/file-list';
 import { readDraft, removeDraft, writeDraft, type NoteDraft } from '../edit/drafts';
 import { saveDraft } from '../edit/save';
 import { renderMarkdown } from '../markdown/render';
+import { NotTextError } from '../files/text-content';
 import type { SavedSettings } from '../session/settings';
 
 interface Props {
@@ -18,6 +19,7 @@ type State =
   | { path: string; status: 'loading' }
   | { path: string; status: 'ready'; text: string; sha: string; draft: NoteDraft | null; message: string }
   | { path: string; status: 'missing' }
+  | { path: string; status: 'unsupported' }
   | { path: string; status: 'error'; message: string };
 
 export function NoteScreen({ settings, files, path, onBack, onSaved }: Props) {
@@ -63,7 +65,8 @@ export function NoteScreen({ settings, files, path, onBack, onSaved }: Props) {
           setState({ path, status: 'ready', text: draft.baseText, sha: draft.sha, draft, message: missing
             ? 'This note is no longer available on GitHub. Your draft is safe on this device.'
             : 'Could not load the latest note. Your draft is safe on this device.' });
-        } else if (error instanceof InvalidUtf8Error) setState({ path, status: 'error', message: 'This file is not valid UTF-8 and cannot be edited.' });
+        } else if (error instanceof NotTextError) setState({ path, status: 'unsupported' });
+        else if (error instanceof GitHubError && error.status === 404) setState({ path, status: 'missing' });
         else setState({ path, status: 'error', message: 'This note could not be opened. Check your connection and access token.' });
       }
     }
@@ -140,6 +143,7 @@ export function NoteScreen({ settings, files, path, onBack, onSaved }: Props) {
 
   if (state.path !== path || state.status === 'loading') return <main class="panel loading-panel"><p>Opening note…</p></main>;
   if (state.status === 'missing') return <main class="panel note-panel"><p role="alert" class="error">This note does not exist and has no saved draft.</p><button onClick={onBack}>Back to folder</button></main>;
+  if (state.status === 'unsupported') return <main class="panel note-panel"><p role="alert" class="error">This file can't be shown as text.</p><button onClick={onBack}>Back to folder</button></main>;
   if (state.status === 'error') return <main class="panel note-panel"><p role="alert" class="error">{state.message}</p><button onClick={onBack}>Back to folder</button></main>;
   const text = state.draft?.text ?? plainText(state.text);
   return <main class="panel note-panel">
@@ -160,7 +164,7 @@ export function NoteScreen({ settings, files, path, onBack, onSaved }: Props) {
     </> : <>
       <div class="note-actions"><button onClick={() => { setEditing(true); setMessage(''); }} disabled={saving}>Edit</button>{state.draft && <button class="secondary-button" onClick={discard}>Discard draft</button>}</div>
       {message && <p role="status">{message}</p>}
-      <article class="markdown-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(state.draft ? state.draft.text : state.text) }} />
+      <article class="markdown-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(plainText(state.draft ? state.draft.text : state.text)) }} />
     </>}
   </main>;
 }
