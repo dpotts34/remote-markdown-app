@@ -23,7 +23,7 @@ export const mathEnricher: MarkdownEnricher = {
     for (const token of formulas) {
       const display = token.type === 'math_block';
       try {
-        const output = temml.default.renderToString(token.content, { displayMode: display, throwOnError: true, trust: false });
+        const output = cspSafeMathMarkup(temml.default.renderToString(token.content, { displayMode: display, throwOnError: true, trust: false }));
         token.meta ??= {};
         token.meta.richHtml = `<span class="math-scroll${display ? ' math-display' : ''}">${output}</span>`;
       } catch {
@@ -35,6 +35,13 @@ export const mathEnricher: MarkdownEnricher = {
     }
   },
 };
+
+function cspSafeMathMarkup(markup: string): string {
+  return markup
+    .replace(/<mtd style="padding-left:[^"]*;padding-right:[^"]*;">/g, '<mtd class="math-matrix-cell">')
+    .replace(/ style="color:(#[a-f0-9]{3,8}|[a-z]+);"/gi, ' mathcolor="$1"')
+    .replace(/ style="[^"]*"/g, '');
+}
 
 function parseInlineMath(state: StateInline, silent: boolean): boolean {
   const source = state.src;

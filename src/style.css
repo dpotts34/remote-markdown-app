@@ -45,8 +45,10 @@ button:disabled { opacity: .65; cursor: wait; }
 .markdown-body code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; }
 .markdown-body .math-scroll, .markdown-body .diagram-scroll { display: inline-block; max-width: 100%; overflow-x: auto; vertical-align: middle; }
 .markdown-body .math-display { display: block; margin: .8em 0; }
+.markdown-body .math-scroll math mtd.math-matrix-cell { padding-inline: .35em; }
 .markdown-body .diagram-scroll { display: block; margin: .8em 0; --pele-bg: transparent; --pele-fg: #262a25; --pele-muted: #596255; --pele-line: #596255; --pele-surface: #f2f4f0; --pele-surface-alt: #e8ebe6; --pele-border: #dfe4dc; }
 .markdown-body .diagram-scroll svg { display: block; max-width: none; }
+.markdown-body .diagram-scroll .pele-flowchart .pele-shape-rect rect { rx: 4px; }
 .markdown-body .diagram-error { white-space: pre-wrap; overflow-wrap: anywhere; }
 .markdown-body table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 .markdown-body th, .markdown-body td { border: 1px solid #dfe4dc; padding: 7px 10px; text-align: left; }

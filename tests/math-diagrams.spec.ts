@@ -106,3 +106,81 @@ test('math and diagrams render inside callouts and lists without damaging ordina
   await expect(page.getByText('Literal $& and $1 values; $5 and $10 are prices.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Web link' })).toHaveAttribute('target', '_blank');
 });
+
+test('preserves diagram and MathML rendering attributes', async ({ page }) => {
+  const source = [
+    '$$',
+    '\\sum_{k=1}^{n} \\frac{\\mathbf{x}_k^2}{\\sqrt{y_k}} + \\begin{bmatrix} a & b \\\\ c & d \\end{bmatrix} + \\cancel{\\color{red}{z}} + \\left(\\sqrt[3]{q}\\right) + \\overbrace{a+b}^{sum} + \\mathbb{R} + \\phantom{u} + \\smash{v} + \\text{label}',
+    '$$',
+    '',
+    '```mermaid',
+    'flowchart LR',
+    '  A["A deliberately long label"] -.-> B[Next]',
+    '```',
+    '',
+    '```mermaid',
+    'sequenceDiagram',
+    '  Alice->>Bob: Hello',
+    '```',
+    '',
+    '```mermaid',
+    'pie',
+    '  title Effort',
+    '  "Work": 7',
+    '  "Play": 3',
+    '```',
+    '',
+    '```mermaid',
+    'mindmap',
+    '  root((Root))',
+    '    Child',
+    '```',
+    '',
+    '```mermaid',
+    'railroad-ebnf-beta',
+    'title "Expression Grammar"',
+    'expression = term ( ( "+" | "-" ) term )* ;',
+    'term = "number" ;',
+    '```',
+  ].join('\n');
+  await openNote(page, new StandInGitHub({ files: new Map([['Preserve.md', source]]) }), 'Preserve.md');
+
+  await expect(page.locator('.markdown-body svg')).toHaveCount(5);
+  await expect(page.locator('.markdown-body math[display="block"]')).toHaveCount(1);
+  await expect(page.locator('.markdown-body math mtable')).toHaveCount(1);
+  await expect(page.locator('.markdown-body math mtd.math-matrix-cell')).toHaveCount(4);
+  await expect(page.locator('.markdown-body math menclose[notation]')).toHaveCount(1);
+  await expect(page.locator('.markdown-body math mi[mathvariant]')).toHaveCount(1);
+  await expect(page.locator('.markdown-body math mi[mathcolor="#ff0000"]')).toHaveCount(1);
+
+  const presentTags = await page.locator('.markdown-body svg, .markdown-body svg *').evaluateAll(elements =>
+    [...new Set(elements.map(element => element.localName))],
+  );
+  for (const tag of ['svg', 'g', 'path', 'rect', 'circle', 'text', 'tspan']) {
+    expect(presentTags, `${tag} survives sanitization`).toContain(tag);
+  }
+  const presentAttributes = await page.locator('.markdown-body svg, .markdown-body svg *').evaluateAll(elements =>
+    [...new Set(elements.flatMap(element => [...element.attributes].map(attribute => attribute.name)))],
+  );
+  for (const attribute of ['aria-roledescription', 'class', 'cx', 'cy', 'd', 'data-id', 'fill', 'font-family', 'font-size', 'font-weight', 'height', 'r', 'role', 'rx', 'stroke', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'stroke-width', 'text-anchor', 'transform', 'viewBox', 'width', 'xml:space', 'xmlns', 'x', 'y']) {
+    expect(presentAttributes, `${attribute} survives sanitization`).toContain(attribute);
+  }
+  const mathTags = await page.locator('.markdown-body math, .markdown-body math *').evaluateAll(elements =>
+    [...new Set(elements.map(element => element.localName))],
+  );
+  for (const tag of ['math', 'menclose', 'mfrac', 'mi', 'mn', 'mo', 'mover', 'mroot', 'mrow', 'mpadded', 'mphantom', 'msqrt', 'msub', 'msubsup', 'mtable', 'mtd', 'mtext', 'mtr', 'munderover']) {
+    expect(mathTags, `${tag} survives sanitization`).toContain(tag);
+  }
+  const mathAttributes = await page.locator('.markdown-body math, .markdown-body math *').evaluateAll(elements =>
+    [...new Set(elements.flatMap(element => [...element.attributes].map(attribute => attribute.name)))],
+  );
+  for (const attribute of ['class', 'display', 'fence', 'form', 'mathvariant', 'mathcolor', 'movablelimits', 'notation', 'stretchy']) {
+    expect(mathAttributes, `${attribute} survives sanitization`).toContain(attribute);
+  }
+  expect(await page.locator('svg.pele-flowchart .pele-node').evaluateAll(nodes => nodes.every(node => {
+    const shape = node.querySelector<SVGGraphicsElement>('rect, ellipse, polygon, path')?.getBBox();
+    const label = node.querySelector<SVGGraphicsElement>('text')?.getBBox();
+    return shape && label && label.x >= shape.x && label.y >= shape.y && label.x + label.width <= shape.x + shape.width && label.y + label.height <= shape.y + shape.height;
+  }))).toBeTruthy();
+  await expect(page.locator('.markdown-body svg[style], .markdown-body svg style, .markdown-body math[style], .markdown-body math *[style]')).toHaveCount(0);
+});
