@@ -3,6 +3,7 @@ import { getBlob } from '../github/api';
 import { isTextFile, type NoteFile } from '../files/file-list';
 import { renderMarkdown } from '../markdown/render';
 import { renderPlainText } from '../markdown/plain-text';
+import { NotTextError } from '../files/text-content';
 import type { SavedSettings } from '../session/settings';
 
 interface Props {
@@ -16,6 +17,7 @@ type State =
   | { path: string; status: 'loading' }
   | { path: string; status: 'ready'; content: string }
   | { path: string; status: 'missing' }
+  | { path: string; status: 'unsupported' }
   | { path: string; status: 'error' };
 
 export function NoteScreen({ settings, files, path, onBack }: Props) {
@@ -34,12 +36,13 @@ export function NoteScreen({ settings, files, path, onBack }: Props) {
           return;
         }
         const markdown = await getBlob(owner, repo, file.sha, settings.token);
+        const displayText = markdown.startsWith('\uFEFF') ? markdown.slice(1) : markdown;
         const content = path.toLowerCase().endsWith('.md')
-          ? renderMarkdown(markdown)
-          : renderPlainText(markdown);
+          ? renderMarkdown(displayText)
+          : renderPlainText(displayText);
         if (active) setState({ path, status: 'ready', content });
-      } catch {
-        if (active) setState({ path, status: 'error' });
+      } catch (error) {
+        if (active) setState({ path, status: error instanceof NotTextError ? 'unsupported' : 'error' });
       }
     }
     void openNote();
@@ -48,6 +51,7 @@ export function NoteScreen({ settings, files, path, onBack }: Props) {
 
   if (state.path !== path || state.status === 'loading') return <main class="panel loading-panel"><p>Opening note…</p></main>;
   if (state.status === 'missing') return <main class="panel note-panel"><p role="alert" class="error">This note does not exist.</p><button onClick={onBack}>Back</button></main>;
+  if (state.status === 'unsupported') return <main class="panel note-panel"><p role="alert" class="error">This file can't be shown as text.</p><button onClick={onBack}>Back</button></main>;
   if (state.status === 'error') return <main class="panel note-panel"><p role="alert" class="error">This note could not be opened. Check your connection and access token.</p><button onClick={onBack}>Back</button></main>;
   return <main class="panel note-panel">
     <header class="screen-header note-header">

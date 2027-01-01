@@ -1,3 +1,5 @@
+import { decodeTextContent, NotTextError } from '../files/text-content';
+
 export interface RepoInfo {
   default_branch: string;
 }
@@ -64,5 +66,7 @@ export async function getBlob(owner: string, repo: string, sha: string, token: s
   if (blob.encoding !== 'base64') throw new Error('GitHub returned an unsupported file format.');
   const binary = atob(blob.content.replace(/\n/g, ''));
   const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
-  return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  const text = decodeTextContent(bytes);
+  if (text === null) throw new NotTextError();
+  return text;
 }
