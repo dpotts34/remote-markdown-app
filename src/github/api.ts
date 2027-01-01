@@ -38,21 +38,27 @@ function classifyStatus(status: number, message: string): FailureKind {
 }
 
 let blockedUntil = 0;
+let blockedKind: FailureKind = 'hourly-limit';
 let rateLimitMessage = '';
+const activeControllers = new Set<AbortController>();
+let offlineDetected = false;
 export function retryMessage(): string { return rateLimitMessage; }
 
+export function abortPendingRequests(): void {
+  for (const controller of activeControllers) controller.abort();
+  activeControllers.clear();
+}
+
 async function waitForRateLimit(): Promise<void> {
-  const delay = blockedUntil - Date.now();
-  if (delay > 0) await new Promise<void>(resolve => setTimeout(resolve, delay));
-  if (Date.now() >= blockedUntil) {
-    blockedUntil = 0;
-    rateLimitMessage = '';
-  }
+  if (blockedUntil > Date.now()) throw new GitHubError(403, '', blockedKind);
+  blockedUntil = 0;
+  rateLimitMessage = '';
 }
 
 async function github<T>(path: string, token: string, method = 'GET', body?: unknown): Promise<T> {
   await waitForRateLimit();
   const controller = new AbortController();
+  activeControllers.add(controller);
   const timeout = setTimeout(() => controller.abort(), method === 'PUT' ? 60_000 : 20_000);
   let response: Response;
   try {
@@ -72,8 +78,12 @@ async function github<T>(path: string, token: string, method = 'GET', body?: unk
     });
   } catch {
     clearTimeout(timeout);
+    activeControllers.delete(controller);
     const kind = controller.signal.aborted ? 'timeout' : 'offline';
-    if (kind === 'offline') window.dispatchEvent(new Event('remote-markdown-offline'));
+    if (kind === 'offline' && (method !== 'PUT' || !navigator.onLine)) {
+      offlineDetected = true;
+      window.dispatchEvent(new Event('remote-markdown-offline'));
+    }
     throw new GitHubError(0, '', kind);
   }
   let data: unknown;
@@ -83,6 +93,7 @@ async function github<T>(path: string, token: string, method = 'GET', body?: unk
     if (controller.signal.aborted) throw new GitHubError(0, '', 'timeout');
   } finally {
     clearTimeout(timeout);
+    activeControllers.delete(controller);
   }
   if (!response.ok) {
     const message = (data as { message?: string } | undefined)?.message ?? '';
@@ -96,18 +107,25 @@ async function github<T>(path: string, token: string, method = 'GET', body?: unk
     let kind = classifyStatus(response.status, message);
     if ((response.status === 403 || response.status === 429) && remaining === '0' && Number.isFinite(reset) && reset > Date.now()) {
       kind = 'hourly-limit';
+      blockedKind = kind;
       blockedUntil = Math.max(blockedUntil, reset);
     } else if ((response.status === 403 || response.status === 429) && retryAfter > 0) {
       kind = 'short-limit';
+      blockedKind = kind;
       blockedUntil = Math.max(blockedUntil, Date.now() + retryAfter);
     } else if ((response.status === 403 || response.status === 429) && /secondary rate limit|abuse detection/i.test(message)) {
       kind = 'short-limit';
+      blockedKind = kind;
       blockedUntil = Math.max(blockedUntil, Date.now() + 60_000);
     }
-    if (blockedUntil > Date.now()) rateLimitMessage = `GitHub is limiting requests. Try again at ${new Date(blockedUntil).toLocaleTimeString()}.`;
+    if (blockedUntil > Date.now()) rateLimitMessage = `GitHub is limiting requests. Try again at ${new Date(blockedUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`;
     const error = new GitHubError(response.status, message, kind);
     if (kind === 'unauthorized') window.dispatchEvent(new Event('remote-markdown-unauthorized'));
     throw error;
+  }
+  if (offlineDetected) {
+    offlineDetected = false;
+    window.dispatchEvent(new Event('remote-markdown-online'));
   }
   return data as T;
 }

@@ -5,6 +5,8 @@ import { readRoute, routeTo, type Route } from '../routes/router';
 import { goBack, observeScrollPositions } from '../routes/scroll';
 import { readSettings, saveSettings, type SavedSettings } from '../session/settings';
 import { listDrafts, removeAllDrafts } from '../edit/drafts';
+import { abortPendingRequests } from '../github/api';
+import { waitForRunningSave } from '../edit/save';
 import { NoteScreen } from './note';
 import { SearchScreen } from './search';
 import { SessionScreen } from './session';
@@ -14,14 +16,26 @@ interface RouteProps {
   route: Route;
   onSettings(settings: SavedSettings): void;
   onQueryChange(query: string): void;
+  retrySignal: number;
 }
 
-function RouteScreen({ settings, route, onSettings, onQueryChange }: RouteProps) {
-  const { files, truncated, updateSha } = useRepositoryFileList();
+function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }: RouteProps) {
+  const { files, truncated, updateSha, reload } = useRepositoryFileList();
+  useEffect(() => {
+    const refreshVisible = () => {
+      if (!document.hidden) reload();
+    };
+    document.addEventListener('visibilitychange', refreshVisible);
+    const timer = setInterval(reload, 30_000);
+    return () => {
+      document.removeEventListener('visibilitychange', refreshVisible);
+      clearInterval(timer);
+    };
+  }, []);
   return <>
     {truncated && <p role="alert" class="error incomplete-warning">GitHub returned an incomplete file list. Some notes or folders may be missing.</p>}
     {route.screen === 'note'
-      ? <NoteScreen key={route.path} settings={settings} files={files} path={route.path} heading={route.heading} onBack={() => {
+      ? <NoteScreen key={route.path} settings={settings} files={files} path={route.path} heading={route.heading} retrySignal={retrySignal} onBack={() => {
           const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
           goBack(() => routeTo('folder', parent));
         }} onSaved={updateSha} />
@@ -35,25 +49,30 @@ export function AppShell() {
   const [route, setRoute] = useState(readRoute);
   const [needsToken, setNeedsToken] = useState(false);
   const [offline, setOffline] = useState(false);
-  const [connectionRevision, setConnectionRevision] = useState(0);
+  const [retrySignal, setRetrySignal] = useState(0);
+  const [signOutDrafts, setSignOutDrafts] = useState<Array<{ repo: string; path: string }> | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => observeScrollPositions(), []);
   useEffect(() => {
-    const expired = () => setNeedsToken(true);
+    const expired = () => { if (settings) setNeedsToken(true); };
     const disconnected = () => setOffline(true);
     const online = () => {
+      if (!offline) return;
       setOffline(false);
-      setConnectionRevision(value => value + 1);
+      setRetrySignal(value => value + 1);
     };
     addEventListener('remote-markdown-unauthorized', expired);
     addEventListener('remote-markdown-offline', disconnected);
+    addEventListener('remote-markdown-online', online);
     addEventListener('online', online);
     return () => {
       removeEventListener('remote-markdown-unauthorized', expired);
       removeEventListener('remote-markdown-offline', disconnected);
+      removeEventListener('remote-markdown-online', online);
       removeEventListener('online', online);
     };
-  }, []);
+  }, [settings, offline]);
 
   useEffect(() => {
     const update = () => setRoute(readRoute());
@@ -61,8 +80,8 @@ export function AppShell() {
     return () => removeEventListener('hashchange', update);
   }, []);
 
-  function connected(next: SavedSettings, files: LoadedFileList) {
-    setInitialFiles(files);
+  function connected(next: SavedSettings, files: LoadedFileList | null) {
+    if (files) setInitialFiles(files);
     setSettings(next);
     if (!needsToken) routeTo('folder');
     setNeedsToken(false);
@@ -70,25 +89,39 @@ export function AppShell() {
 
   function signOut() {
     const drafts = listDrafts();
-    if (drafts.length && !window.confirm(`Sign out and remove these drafts?\n\n${drafts.map(draft => draft.path).join('\n')}\n\nThis cannot be undone.`)) return;
-    if (drafts.length) removeAllDrafts();
+    if (drafts.length) {
+      setSignOutDrafts(drafts);
+      return;
+    }
+    finishSignOut();
+  }
+
+  async function finishSignOut() {
+    setSigningOut(true);
+    if (signOutDrafts?.length) {
+      await Promise.all(signOutDrafts.map(draft => waitForRunningSave(draft.repo, draft.path)));
+      abortPendingRequests();
+      removeAllDrafts();
+    } else {
+      abortPendingRequests();
+    }
     localStorage.removeItem('remote-markdown-settings');
+    setSignOutDrafts(null);
     setSettings(null);
     setInitialFiles(null);
     setNeedsToken(false);
-    routeTo('setup');
+    setSigningOut(false);
   }
 
 
   if (!settings) return <SessionScreen initialRepo="" initialToken="" onConnected={connected} />;
-  if (needsToken) return <SessionScreen initialRepo={settings.repo} initialToken="" tokenOnly onCancel={() => setNeedsToken(false)} onConnected={connected} />;
   if (route.screen === 'setup') {
     routeTo('folder');
     return <main class="panel loading-panel"><p>Loading your notes…</p></main>;
   }
-  return <RepositoryFileList key={connectionRevision} settings={settings} initialFiles={initialFiles}><>
+  return <RepositoryFileList settings={settings} initialFiles={initialFiles}><>
     {offline && <p role="status" class="offline-message">You’re offline. Reconnect to continue.</p>}
-    <RouteScreen settings={settings} route={route} onSettings={next => {
+    <RouteScreen settings={settings} route={route} retrySignal={retrySignal} onSettings={next => {
     saveSettings(next);
     setSettings(next);
   }} onQueryChange={query => {
@@ -96,5 +129,13 @@ export function AppShell() {
     if (query) setRoute(readRoute());
   }} />
     {route.screen === 'folder' && <button type="button" class="sign-out-button" onClick={signOut}>Sign out</button>}
+    {needsToken && <SessionScreen initialRepo={settings.repo} initialToken="" tokenOnly onCancel={() => setNeedsToken(false)} onConnected={connected} />}
+    {signOutDrafts && <div class="confirm-backdrop"><section role="dialog" aria-modal="true" aria-labelledby="signout-heading" class="panel confirm-panel">
+      <h1 id="signout-heading">Sign out and remove drafts?</h1>
+      <p>The following drafts will be removed from this phone:</p>
+      <ul class="signout-drafts">{signOutDrafts.map(draft => <li>{draft.path}</li>)}</ul>
+      <button type="button" onClick={() => void finishSignOut()} disabled={signingOut}>{signingOut ? 'Signing out…' : 'Sign out and remove drafts'}</button>
+      <button type="button" class="secondary-button" onClick={() => setSignOutDrafts(null)} disabled={signingOut}>Keep drafts</button>
+    </section></div>}
   </></RepositoryFileList>;
 }

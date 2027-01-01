@@ -8,7 +8,7 @@ import { SetupScreen } from './setup';
 interface Props {
   initialRepo: string;
   initialToken: string;
-  onConnected(settings: SavedSettings, files: LoadedFileList): void;
+  onConnected(settings: SavedSettings, files: LoadedFileList | null): void;
   tokenOnly?: boolean;
   onCancel?(): void;
 }
@@ -43,7 +43,7 @@ export function SessionScreen({ initialRepo, initialToken, onConnected, tokenOnl
     try {
       const [owner, name] = tokenOnly ? parseRepo(initialRepo)! : parsed!;
       const info = await getRepository(owner, name, token.trim());
-      const result = await loadFileList(owner, name, info.default_branch, token.trim());
+      const result = tokenOnly ? null : await loadFileList(owner, name, info.default_branch, token.trim());
       const current = readSettings();
       const settings: SavedSettings = tokenOnly && current
         ? { ...current, token: token.trim(), branch: info.default_branch }

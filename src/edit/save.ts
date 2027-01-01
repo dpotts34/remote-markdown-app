@@ -73,7 +73,7 @@ async function performSave(draft: NoteDraft, token: string, updateFileSha: Updat
     } catch (error) {
       if (error instanceof GitHubError && error.status === 404) return { type: 'deleted' };
       if (error instanceof GitHubError && error.kind === 'forbidden') return { type: 'permission' };
-      if (!(error instanceof GitHubError)) return { type: 'failed', error };
+      return { type: 'failed', error };
     }
   }
   const sentHash = await hashText(serialized);

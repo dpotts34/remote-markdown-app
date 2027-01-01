@@ -15,7 +15,7 @@ interface Props {
 const tokenUrl = 'https://github.com/settings/personal-access-tokens/new?name=Remote%20Markdown%20Reader&description=Read%20notes&expires_in=365&contents=write';
 
 export function SetupScreen(props: Props) {
-  return <main class="panel setup-panel">
+  return <main class={props.tokenOnly ? 'panel setup-panel reauth-panel' : 'panel setup-panel'}>
     <h1>{props.tokenOnly ? 'Enter a new access token' : 'Connect your notes repo'}</h1>
     {!props.tokenOnly && <p class="intro">Read Markdown notes in a private GitHub repository. Your notes stay on GitHub.</p>}
     {!props.tokenOnly && <ol class="setup-steps">
