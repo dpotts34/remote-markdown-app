@@ -35,7 +35,7 @@ export function sanitizeMarkdown(rendered: string): string {
   return DOMPurify.sanitize(rendered, {
     ALLOWED_TAGS,
     ALLOWED_ATTR,
-    FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'foreignObject'],
+    FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'foreignobject'],
     FORBID_ATTR: ['style', 'xlink:href'],
   }).replace(/<input type="checkbox"/g, '<input type="checkbox" disabled');
 }
