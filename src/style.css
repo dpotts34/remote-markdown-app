@@ -190,6 +190,13 @@ button:disabled { opacity: .65; cursor: wait; }
   .setup-panel { margin-top: 10px; }
   .browse-panel, .note-panel { margin-top: 0; }
 }
+@media (max-width: 480px) {
+  .note-header { display: grid; grid-template-columns: 44px minmax(0, 1fr); }
+  .note-header .back-button { grid-column: 1; grid-row: 1; }
+  .note-header h1 { grid-column: 2; grid-row: 1; }
+  .note-header .refresh-controls { grid-column: 2; grid-row: 2; justify-content: flex-start; margin: 0; }
+}
+
 @media (prefers-color-scheme: dark) {
   .markdown-body mark { background: #665722; color: #fff5c8; }
 }
