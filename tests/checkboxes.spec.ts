@@ -4,9 +4,9 @@ import { FIXTURE_TOKEN, StandInGitHub } from './support/stand-in-github';
 async function openNote(page: Page, github: StandInGitHub, path = 'Tasks.md') {
   await github.install(page);
   await page.goto('/');
-  await page.getByLabel('Notes repository').fill('demo/notes');
+  await page.getByLabel('Notes repo').fill('demo/notes');
   await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await page.getByRole('button', { name: 'Connect to Notes repo' }).click();
   if (path.includes('/')) await page.getByRole('link', { name: path.split('/')[0], exact: true }).click();
   await page.getByRole('link', { name: path.split('/').at(-1)!.replace(/\.md$/i, ''), exact: true }).click();
   await expect(page.locator('.markdown-body')).toBeVisible();
@@ -117,8 +117,8 @@ test('discarding a tick redraws the original checkbox state', async ({ page }) =
   const checkbox = page.locator('.markdown-body input[type="checkbox"]');
   await checkbox.click();
   await expect(checkbox).toBeChecked();
-  page.once('dialog', dialog => { void dialog.accept(); });
   await page.getByRole('button', { name: 'Discard draft' }).click();
+  await page.getByRole('button', { name: 'Discard for good' }).click();
   await expect(checkbox).not.toBeChecked();
 });
 

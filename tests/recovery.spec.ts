@@ -1,26 +1,18 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { connect } from './support/app';
 import { DEFAULT_REPO, FIXTURE_TOKEN, StandInGitHub } from './support/stand-in-github';
-
-async function connect(page: Page, github = new StandInGitHub()) {
-  await github.install(page);
-  await page.goto('/');
-  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
-  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
-  await expect(page.getByRole('link', { name: 'Folder', exact: true })).toBeVisible();
-}
 
 test('setup distinguishes a token that never worked from an unreachable repository', async ({ page }) => {
   const github = new StandInGitHub();
   await github.install(page);
   await page.goto('/');
-  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
+  await page.getByLabel('Notes repo').fill(DEFAULT_REPO);
   await page.getByLabel('Access token').fill('wrong-token');
-  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await page.getByRole('button', { name: 'Connect to Notes repo' }).click();
   await expect(page.getByRole('alert')).toHaveText('This access token was not accepted. Check it and try again.');
   await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByLabel('Notes repository').fill('demo/not-here');
-  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await page.getByLabel('Notes repo').fill('demo/not-here');
+  await page.getByRole('button', { name: 'Connect to Notes repo' }).click();
   await expect(page.getByRole('alert')).toHaveText('GitHub could not find this repository, or this token cannot access it. Check the repository and access token, then try again.');
 });
 
@@ -36,7 +28,7 @@ test('expired token recovery keeps the same open editor and draft', async ({ pag
   await expect(page.getByRole('heading', { name: 'Enter a new access token' })).toBeVisible();
   github.restoreToken();
   await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await page.getByRole('button', { name: 'Connect to Notes repo' }).click();
   await expect(page.getByLabel('Note text')).toHaveValue('unsaved text across token replacement');
   expect(github.requests.filter(request => request.path.endsWith(`/git/trees/${github.headCommitSha()}`))).toHaveLength(1);
 });
@@ -47,16 +39,16 @@ test('hourly and short-term limits stop requests and show local retry times', as
   await page.clock.install({ time: new Date() });
   github.limitNextRequest('hourly', 30);
   await page.goto('/');
-  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
+  await page.getByLabel('Notes repo').fill(DEFAULT_REPO);
   await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await page.getByRole('button', { name: 'Connect to Notes repo' }).click();
   await expect(page.getByRole('alert')).toContainText('Try again at');
   const requestCount = github.requests.length;
-  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await page.getByRole('button', { name: 'Connect to Notes repo' }).click();
   expect(github.requests).toHaveLength(requestCount);
   await page.clock.runFor(31_000);
   github.limitNextRequest('short', 20);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await page.getByRole('button', { name: 'Connect to Notes repo' }).click();
   await expect(page.getByRole('alert')).toContainText('Try again at');
 });
 
@@ -173,7 +165,7 @@ test('sign out waits for a running save before removing its draft', async ({ pag
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.getByRole('button', { name: 'Sign out and remove drafts' }).click();
   await expect(page.getByRole('button', { name: 'Signing out…' })).toBeDisabled();
-  await expect(page.getByRole('heading', { name: 'Connect your notes repo' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Connect to your Notes repo' })).toBeVisible();
   expect(github.commits).toHaveLength(1);
   expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('remote-markdown-draft:')))).toEqual([]);
 });
@@ -189,6 +181,6 @@ test('sign out presents all draft names in a panel before removing them', async 
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('dialog')).toContainText('Folder/Read me.md');
   await page.getByRole('button', { name: 'Sign out and remove drafts' }).click();
-  await expect(page.getByRole('heading', { name: 'Connect your notes repo' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Connect to your Notes repo' })).toBeVisible();
   expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('remote-markdown-draft:')))).toEqual([]);
 });

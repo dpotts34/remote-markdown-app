@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { getBlob, getFile, GitHubError } from '../github/api';
+import { getTextBySha, getFile, GitHubError } from '../github/api';
 import { observeAttachments } from '../attachments/lazy-attachments';
-import { isTextFile, type NoteFile } from '../files/file-list';
+import { isNote } from '../files/file-kind';
+import { titleOf } from '../files/paths';
+import { isTextFile, type RepoEntry } from '../files/file-list';
 import { isDraftStored, onDraftChange, readDraft, removeDraft, restoreLineEndings, writeDraft } from '../edit/drafts';
 import { waitForRunningSave, type SaveResult, type UpdateFileSha } from '../edit/save';
 import { ConflictScreen } from '../edit/conflict-screen';
@@ -11,17 +13,18 @@ import { diagramEnricher } from '../markdown/diagram-enricher';
 import { headingId } from '../markdown/heading-id';
 import { mathEnricher } from '../markdown/math-enricher';
 import { renderPlainText } from '../markdown/plain-text';
-import { renderMarkdownAsync } from '../markdown/render';
+import { renderMarkdown } from '../markdown/render';
 import { finishScrollRestore, restoreScrollPosition } from '../routes/scroll';
 import { toggleTaskMarker } from '../markdown/toggle-task-marker';
 import { NotTextError } from '../files/text-content';
 import { failureMessage } from '../session/failures';
 import type { SavedSettings } from '../session/settings';
+import { DiscardDraftDialog } from './confirm-dialog';
 import { RefreshControls, RefreshMessages } from './refresh-controls';
 
 interface Props {
   settings: SavedSettings;
-  files: NoteFile[];
+  files: RepoEntry[];
   path: string;
   refreshVersion: number;
   heading?: string;
@@ -42,7 +45,7 @@ type State =
 interface RenderedContent {
   source: string;
   content: string;
-  files: NoteFile[];
+  files: RepoEntry[];
   version: number;
 }
 
@@ -58,7 +61,6 @@ function movedCursor(before: string, after: string, position: number): number {
 
 /** Shows one file. Use a separate instance per path: everything here belongs to that file. */
 export function NoteScreen({ settings, files, path, refreshVersion, heading, onBack, onCreate, onOpen, onSaved, retrySignal }: Props) {
-  const [owner, repo] = settings.repo.split('/');
   const [state, setState] = useState<State>({ status: 'loading' });
   // Always the stored draft. Saving can rewrite it, so the screen never keeps its own version.
   const [draft, setDraft] = useState(() => readDraft(settings.repo, path));
@@ -66,6 +68,7 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
   const [saving, setSaving] = useState(false);
   const [deleted, setDeleted] = useState(false);
   const [relocatedPath, setRelocatedPath] = useState<string>();
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [message, setMessage] = useState('');
   const [rendered, setRendered] = useState<RenderedContent | null>(null);
   const article = useRef<HTMLElement>(null);
@@ -93,7 +96,9 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
   const renderVersion = useRef(0);
   const scrollRestoreKey = useRef('');
   latestFiles.current = files;
-  const title = path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');
+  const kind = isNote(path) ? 'note' : 'file';
+  const textLabel = isNote(path) ? 'Note text' : 'File text';
+  const title = titleOf(path);
   const source = state.status === 'ready' ? (draft?.text ?? state.text) : '';
   const displayText = source.startsWith('\uFEFF') ? source.slice(1) : source;
 
@@ -113,9 +118,9 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
 
   async function fetchNote(): Promise<{ text: string; sha: string }> {
     const file = latestFiles.current.find(item => item.type === 'blob' && item.path === path);
-    if (file) return { text: await getBlob(owner, repo, file.sha, settings.token), sha: file.sha };
+    if (file) return { text: await getTextBySha(settings.repo, file.sha, settings.token), sha: file.sha };
     // The list can be cut short or out of date, so only GitHub can say a file doesn't exist.
-    const note = await getFile(owner, repo, path, settings.token);
+    const note = await getFile(settings.repo, path, settings.token);
     onSaved(path, note.sha);
     return note;
   }
@@ -145,7 +150,7 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
           setDeleted(missing);
           setState({ status: 'ready', text: latest.baseText, sha: latest.sha });
           setMessage(missing
-            ? 'This note was deleted or moved on GitHub. Your draft is safe on this device.'
+            ? `This ${kind} was deleted or moved on GitHub. Your draft is safe on this device.`
             : `${failureMessage(error, 'read')} Your draft is safe on this device.`);
         } else if (error instanceof NotTextError) setState({ status: 'unsupported' });
         else if (missing) setState({ status: 'missing' });
@@ -177,7 +182,7 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
         // A save that finished meanwhile already put a newer version on screen.
         setState(current => current.status === 'ready' && current.sha === shownSha ? { status: 'ready', ...note } : current);
         setMessage('');
-      } else if (latest.sha !== note.sha) setMessage('This note changed on GitHub. Your draft is safe on this device.');
+      } else if (latest.sha !== note.sha) setMessage(`This ${kind} changed on GitHub. Your draft is safe on this device.`);
     }, error => {
       if (!active) return;
       const latest = readDraft(settings.repo, path);
@@ -185,7 +190,7 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
       if (error instanceof GitHubError && error.kind === 'not-found') {
         setDeleted(latest !== null);
         setRelocatedPath(files.find(item => item.type === 'blob' && item.sha === (latest?.sha ?? shownSha))?.path);
-        setMessage(`This note was deleted or moved on GitHub.${draftIsSafe}`);
+        setMessage(`This ${kind} was deleted or moved on GitHub.${draftIsSafe}`);
       } else setMessage(failureMessage(error, 'read') + draftIsSafe);
     });
     return () => { active = false; };
@@ -194,8 +199,7 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
   useEffect(() => {
     if (state.status !== 'ready' || editing || rendered?.source !== displayText || !article.current) return;
     return observeAttachments(article.current, {
-      owner,
-      repo,
+      repo: settings.repo,
       token: settings.token,
       files,
       currentPath: path,
@@ -209,11 +213,11 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
     if (state.status !== 'ready' || editing || (rendered?.source === displayText && rendered.files === files)) return;
     const version = ++renderVersion.current;
     let active = true;
-    const markdown = path.toLowerCase().endsWith('.md') || path.toLowerCase().endsWith('.markdown');
+    const markdown = isNote(path);
     const content = markdown
-      ? renderMarkdownAsync(displayText, files, path, [mathEnricher, diagramEnricher])
+      ? renderMarkdown(displayText, files, path, [mathEnricher, diagramEnricher])
       : Promise.resolve(renderPlainText(displayText));
-    const ready = content.catch(() => markdown ? renderMarkdownAsync(displayText, files, path) : renderPlainText(displayText));
+    const ready = content.catch(() => markdown ? renderMarkdown(displayText, files, path) : renderPlainText(displayText));
     void ready.then(html => {
       if (active && version === renderVersion.current) setRendered({ source: displayText, content: html, files, version });
     });
@@ -309,11 +313,11 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
       setEditing(editing => editing && !latest?.conflict);
       setMessage(latest?.conflict
         ? 'Resolve the overlapping changes. Your draft is safe.'
-        : 'GitHub changed this note again. Your draft is safe; try saving again to check the newest version.');
+        : `GitHub changed this ${kind} again. Your draft is safe; try saving again to check the newest version.`);
     } else if (result.type === 'deleted') {
       setDeleted(true);
       setEditing(false);
-      setMessage('This note was deleted on GitHub. Your draft is safe on this device.');
+      setMessage(`This ${kind} was deleted on GitHub. Your draft is safe on this device.`);
     } else if (result.type === 'permission') setMessage('This token cannot save changes. Check that it has Contents write access. Your draft is safe.');
     else if (result.type === 'rejected') setMessage('GitHub rejected this save. Your draft is safe; check the file and try again.');
     else setMessage(failureMessage(result.error, 'save'));
@@ -344,7 +348,7 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
   async function showLatest(done: string) {
     setMessage(done);
     try {
-      const note = await getFile(owner, repo, path, settings.token);
+      const note = await getFile(settings.repo, path, settings.token);
       setDeleted(false);
       setState({ status: 'ready', ...note });
       onSaved(path, note.sha);
@@ -355,7 +359,7 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
   }
 
   async function discard() {
-    if (!window.confirm('Discard this draft? This cannot be undone.')) return;
+    setConfirmDiscard(false);
     if (!removeDraft(settings.repo, path)) {
       setMessage('Could not remove the draft from browser storage.');
       return;
@@ -365,7 +369,7 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
     await showLatest('Draft discarded.');
   }
 
-  if (state.status === 'loading') return <main class="panel loading-panel"><p>Opening note…</p></main>;
+  if (state.status === 'loading') return <main class="panel loading-panel"><p>Opening {kind}…</p></main>;
   if (state.status !== 'ready') {
     return <main class="panel note-panel">
       <header class="screen-header note-header">
@@ -375,7 +379,7 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
       </header>
       <RefreshMessages />
       <p role="alert" class="error">{state.status === 'missing'
-        ? 'This note does not exist and has no saved draft.'
+        ? `This ${kind} does not exist and has no saved draft.`
         : state.status === 'unsupported' ? "This file can't be shown as text." : state.message}</p>
       {state.status === 'missing' && /\.md$/i.test(path) && <button onClick={() => onCreate(path)}>Create note</button>}
     </main>;
@@ -389,36 +393,37 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
     </header>
     <RefreshMessages />
     {draft && !isDraftStored(settings.repo, path) && <p role="alert" class="error">Could not keep this draft on your phone. Free storage space or check browser storage settings.</p>}
-    {!editing && (message || draft) && <p role="status" class="draft-indicator">{message || 'This note has an unsaved draft.'}</p>}
+    {!editing && (message || draft) && <p role="status" class="draft-indicator">{message || `This ${kind} has an unsaved draft.`}</p>}
     {!editing && relocatedPath && <button class="secondary-button" onClick={() => onOpen(relocatedPath)}>Open moved note</button>}
     {draft?.conflict ? <ConflictScreen
       draft={{ ...draft, conflict: draft.conflict }}
       onDraft={writeDraft}
       onSave={() => void save()}
-      onDiscard={() => void discard()}
+      onDiscard={() => setConfirmDiscard(true)}
       saving={saving}
     /> : editing ? <>
-      <label class="editor-label" for="note-text">Note text</label>
+      <label class="editor-label" for="note-text">{textLabel}</label>
       <div class="edit-actions">
         <button onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
         <button class="secondary-button" onClick={() => { setEditing(false); setMessage(''); }} disabled={saving}>Preview</button>
-        {draft && <button class="secondary-button" onClick={() => void discard()} disabled={saving}>Discard draft</button>}
+        {draft && <button class="secondary-button" onClick={() => setConfirmDiscard(true)} disabled={saving}>Discard draft</button>}
       </div>
-      <textarea ref={editor} id="note-text" aria-label="Note text" value={displayText.replace(/\r\n?/g, '\n')} onInput={event => persist(event.currentTarget.value)} />
+      <textarea ref={editor} id="note-text" aria-label={textLabel} value={displayText.replace(/\r\n?/g, '\n')} onInput={event => persist(event.currentTarget.value)} />
       {message && <p role="status">{message}</p>}
     </> : <>
       <div class="note-actions">
         <button onClick={() => { setEditing(true); setMessage(''); }} disabled={saving}>Edit</button>
-        {draft && !deleted && <button class="secondary-button" onClick={() => void discard()} disabled={saving}>Discard draft</button>}
+        {draft && !deleted && <button class="secondary-button" onClick={() => setConfirmDiscard(true)} disabled={saving}>Discard draft</button>}
       </div>
       {deleted && <div class="deleted-actions">
         <button onClick={() => void saveDeletedAsNew()} disabled={saving}>Save draft as new note</button>
-        <button class="secondary-button" onClick={() => void discard()} disabled={saving}>Discard draft</button>
+        <button class="secondary-button" onClick={() => setConfirmDiscard(true)} disabled={saving}>Discard draft</button>
       </div>}
       {rendered?.source === displayText
         ? <article key={rendered.version} ref={article} class="markdown-body" onClick={onArticleClick} dangerouslySetInnerHTML={{ __html: rendered.content }} />
-        : <p role="status">Rendering note…</p>}
+        : <p role="status">Rendering {kind}…</p>}
       {draft && <div class="tick-save-bar"><button onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button></div>}
     </>}
+    {confirmDiscard && <DiscardDraftDialog onConfirm={() => void discard()} onCancel={() => setConfirmDiscard(false)} />}
   </main>;
 }

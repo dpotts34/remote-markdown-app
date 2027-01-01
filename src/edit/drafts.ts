@@ -1,3 +1,5 @@
+import { splitLines, type Line } from './lines';
+
 /** GitHub's newer version and what the person chose for each overlapping part so far. */
 export interface DraftConflict {
   currentText: string;
@@ -15,6 +17,21 @@ export interface NoteDraft {
   sha: string;
   lastSentHash?: string;
   conflict?: DraftConflict;
+}
+
+/** A note that isn't on GitHub yet. */
+export function isNewNote(draft: NoteDraft): boolean {
+  return draft.baseSha === null && draft.sha === '';
+}
+
+/** False when the version this draft started from was lost, so it can't be combined line by line. */
+export function hasKnownBase(draft: NoteDraft): boolean {
+  return draft.baseSha !== null && draft.baseSha === draft.sha;
+}
+
+/** The fields that make a version on GitHub a draft's new starting point. Always change them together. */
+export function startingFrom(version: { text: string; sha: string }) {
+  return { baseText: version.text, baseSha: version.sha, sha: version.sha, lastSentHash: undefined };
 }
 
 const KEY_PREFIX = 'remote-markdown-draft:';
@@ -151,26 +168,6 @@ export async function hashText(text: string): Promise<string> {
   const bytes = new TextEncoder().encode(text);
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-}
-
-interface Line {
-  text: string;
-  ending: string;
-}
-
-function splitLines(value: string): Line[] {
-  const lines: Line[] = [];
-  let start = 0;
-  for (let index = 0; index < value.length; index++) {
-    const character = value[index];
-    if (character !== '\r' && character !== '\n') continue;
-    const size = character === '\r' && value[index + 1] === '\n' ? 2 : 1;
-    lines.push({ text: value.slice(start, index), ending: value.slice(index, index + size) });
-    index += size - 1;
-    start = index + 1;
-  }
-  if (start < value.length || !lines.length) lines.push({ text: value.slice(start), ending: '' });
-  return lines;
 }
 
 function fallbackEnding(lines: Line[]): string {

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { isAttachment, type LoadedFileList } from '../files/file-list';
+import { isImage, isPdf } from '../files/file-kind';
+import type { LoadedFileList } from '../files/file-list';
 import { folderOf, titleOf } from '../files/paths';
-import { listDrafts, readDraft, removeAllDrafts } from '../edit/drafts';
+import { isNewNote, listDrafts, readDraft, removeAllDrafts } from '../edit/drafts';
 import { RepositoryFileList, useRepositoryFileList } from '../files/repository-file-list';
-import { readRoute, routeTo, routeToCreate, routeToSavedNote, type Route } from '../routes/router';
+import { hrefForCreate, readRoute, routeTo, routeToCreate, routeToSavedNote, type Route } from '../routes/router';
 import { goBack, observeScrollPositions } from '../routes/scroll';
 import { clearSettings, readSettings, saveSettings, type SavedSettings } from '../session/settings';
 import { abortPendingRequests, getRepository } from '../github/api';
@@ -13,6 +14,7 @@ import { PdfScreen } from './pdf';
 import { ImageScreen } from './image';
 import { SearchScreen } from './search';
 import { SessionScreen } from './session';
+import { ConfirmDialog } from './confirm-dialog';
 import { CreateNoteScreen } from './create-note';
 
 interface RouteProps {
@@ -29,7 +31,7 @@ function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }
   const draftPaths = new Set(repoDrafts.map(draft => draft.path));
   const isNewDraft = (path: string) => {
     const draft = draftPaths.has(path) ? readDraft(settings.repo, path) : null;
-    return draft?.baseSha === null && draft.sha === '';
+    return draft !== null && isNewNote(draft);
   };
 
   function backToFolder(path: string) {
@@ -55,7 +57,7 @@ function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }
         onBack={() => backToFolder(route.path)}
         onOpen={path => routeTo('note', path)}
         onCreate={path => {
-          history.replaceState(history.state, '', `#/create/${encodeURIComponent(folderOf(path))}?title=${encodeURIComponent(titleOf(path))}`);
+          history.replaceState(history.state, '', hrefForCreate(folderOf(path), titleOf(path)));
           dispatchEvent(new HashChangeEvent('hashchange'));
         }} />;
     }
@@ -66,9 +68,7 @@ function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }
       onQueryChange={onQueryChange}
       onCreate={folder => routeToCreate(folder)}
       onOpen={(path, isFolder) => {
-        if (isFolder) routeTo('folder', path);
-        else if (/\.pdf$/i.test(path)) routeTo('pdf', path);
-        else routeTo(isAttachment(path) ? 'image' : 'note', path);
+        routeTo(isFolder ? 'folder' : isPdf(path) ? 'pdf' : isImage(path) ? 'image' : 'note', path);
       }} />;
   }
 
@@ -118,9 +118,8 @@ export function AppShell() {
   // iOS doesn't always report that the connection is back. Any reply from GitHub does.
   useEffect(() => {
     if (!offline || !settings) return;
-    const [owner, repo] = settings.repo.split('/');
     const probe = () => {
-      if (!document.hidden) getRepository(owner, repo, settings.token).catch(() => undefined);
+      if (!document.hidden) getRepository(settings.repo, settings.token).catch(() => undefined);
     };
     document.addEventListener('visibilitychange', probe);
     const timer = setInterval(probe, 30_000);
@@ -185,7 +184,7 @@ export function AppShell() {
     setSigningOut(false);
   }
 
-  if (!settings) return <SessionScreen initialRepo="" initialToken="" onConnected={connected} />;
+  if (!settings) return <SessionScreen initialRepo="" onConnected={connected} />;
   if (route.screen === 'setup') {
     routeTo('folder');
     return <main class="panel loading-panel"><p>Loading your notes…</p></main>;
@@ -200,13 +199,10 @@ export function AppShell() {
     if (query) setRoute(readRoute());
   }} />
     {route.screen === 'folder' && <button type="button" class="sign-out-button" onClick={signOut}>Sign out</button>}
-    {needsToken && <SessionScreen initialRepo={settings.repo} initialToken="" tokenOnly onCancel={() => setNeedsToken(false)} onConnected={connected} />}
-    {signOutDrafts && <div class="confirm-backdrop"><section role="dialog" aria-modal="true" aria-labelledby="signout-heading" class="panel confirm-panel">
-      <h1 id="signout-heading">Sign out and remove drafts?</h1>
+    {needsToken && <SessionScreen initialRepo={settings.repo} tokenOnly onCancel={() => setNeedsToken(false)} onConnected={connected} />}
+    {signOutDrafts && <ConfirmDialog title="Sign out and remove drafts?" confirm={signingOut ? 'Signing out…' : 'Sign out and remove drafts'} cancel="Keep drafts" busy={signingOut} onConfirm={() => void finishSignOut()} onCancel={() => setSignOutDrafts(null)}>
       <p>The following drafts will be removed from this phone:</p>
       <ul class="signout-drafts">{signOutDrafts.map(draft => <li>{draft.path}</li>)}</ul>
-      <button type="button" onClick={() => void finishSignOut()} disabled={signingOut}>{signingOut ? 'Signing out…' : 'Sign out and remove drafts'}</button>
-      <button type="button" class="secondary-button" onClick={() => setSignOutDrafts(null)} disabled={signingOut}>Keep drafts</button>
-    </section></div>}
+    </ConfirmDialog>}
   </></RepositoryFileList>;
 }

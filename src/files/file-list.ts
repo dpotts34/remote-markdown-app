@@ -1,31 +1,33 @@
+import { isImage, isPdf } from './file-kind';
+import { titleOf } from './paths';
 import { getBranchHead, getTree, type TreeEntry } from '../github/api';
 
-export interface NoteFile extends TreeEntry {
+export interface RepoEntry extends TreeEntry {
   name: string;
 }
 
 export interface LoadedFileList {
-  files: NoteFile[];
+  files: RepoEntry[];
   truncated: boolean;
   commitSha: string;
   etag: string | null;
 }
 
-export async function loadFileList(owner: string, repo: string, branch: string, token: string): Promise<LoadedFileList & { commitSha: string }> {
-  const ref = await getBranchHead(owner, repo, branch, token);
-  const loaded = await loadFileListAtCommit(owner, repo, ref.sha, token);
+export async function loadFileList(repo: string, branch: string, token: string): Promise<LoadedFileList> {
+  const ref = await getBranchHead(repo, branch, token);
+  const loaded = await loadFileListAtCommit(repo, ref.sha, token);
   return { ...loaded, etag: ref.etag };
 }
 
-export async function loadFileListAtCommit(owner: string, repo: string, commitSha: string, token: string): Promise<LoadedFileList & { commitSha: string }> {
-  const result = await getTree(owner, repo, commitSha, token);
+export async function loadFileListAtCommit(repo: string, commitSha: string, token: string): Promise<LoadedFileList> {
+  const result = await getTree(repo, commitSha, token);
   return {
     commitSha,
     etag: null,
     truncated: result.truncated,
     files: result.tree.map(entry => ({
       ...entry,
-      name: entry.path.slice(entry.path.lastIndexOf('/') + 1).replace(/\.md$/i, ''),
+      name: titleOf(entry.path),
     })),
   };
 }
@@ -41,20 +43,16 @@ export function isHidden(path: string): boolean {
   return false;
 }
 
-export function isAttachment(path: string): boolean {
-  return /\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|heic|pdf)$/i.test(path);
-}
-
 export function isTextFile(path: string): boolean {
-  return !/\.(?:png|jpe?g|gif|webp|bmp|ico|svg|pdf|zip|7z|rar|gz|bz2|xz|tar|mp3|wav|flac|ogg|m4a|mp4|m4v|mov|avi|mkv|webm|woff2?|ttf|otf|eot|wasm|exe|dll|so|dylib|class|jar|psd|heic|avif|sqlite|db|docx|xlsx|pptx|pages)$/i.test(path);
+  return !isImage(path) && !isPdf(path) && !/\.(?:zip|7z|rar|gz|bz2|xz|tar|mp3|wav|flac|ogg|m4a|mp4|m4v|mov|avi|mkv|webm|woff2?|ttf|otf|eot|wasm|exe|dll|so|dylib|class|jar|psd|sqlite|db|docx|xlsx|pptx|pages)$/i.test(path);
 }
 
-export function childrenOf(files: NoteFile[], folder: string, showHidden = false): NoteFile[] {
+export function childrenOf(files: RepoEntry[], folder: string, showHidden = false): RepoEntry[] {
   const prefix = folder ? `${folder}/` : '';
-  const children = new Map<string, NoteFile>();
+  const children = new Map<string, RepoEntry>();
   for (const file of files) {
     if (!showHidden && isHidden(file.path)) continue;
-    if (file.type !== 'tree' && (file.type !== 'blob' || !(file.path.toLowerCase().endsWith('.md') || isTextFile(file.path) || isAttachment(file.path)))) continue;
+    if (file.type !== 'tree' && (file.type !== 'blob' || !(isTextFile(file.path) || isImage(file.path) || isPdf(file.path)))) continue;
     if (!file.path.startsWith(prefix)) continue;
     const remainder = file.path.slice(prefix.length);
     if (!remainder) continue;

@@ -18,9 +18,6 @@ export interface RepoTree {
   truncated: boolean;
 }
 
-
-
-
 export type FailureKind = 'unauthorized' | 'forbidden' | 'not-found' | 'hourly-limit' | 'short-limit' | 'server' | 'offline' | 'timeout' | 'other';
 
 export class GitHubError extends Error {
@@ -52,7 +49,7 @@ export function abortPendingRequests(): void {
   activeControllers.clear();
 }
 
-async function waitForRateLimit(): Promise<void> {
+function throwIfRateLimited(): void {
   if (blockedUntil > Date.now()) throw new GitHubError(403, '', blockedKind);
   blockedUntil = 0;
   rateLimitMessage = '';
@@ -67,7 +64,7 @@ interface ConditionalResult<T> {
 async function github<T>(path: string, token: string, method?: string, body?: unknown): Promise<T>;
 async function github<T>(path: string, token: string, method: string, body: unknown, conditionalHeaders: Record<string, string>): Promise<ConditionalResult<T>>;
 async function github<T>(path: string, token: string, method = 'GET', body?: unknown, conditionalHeaders?: Record<string, string>): Promise<T | ConditionalResult<T>> {
-  await waitForRateLimit();
+  throwIfRateLimited();
   const controller = new AbortController();
   activeControllers.add(controller);
   const timeout = setTimeout(() => controller.abort(), method === 'PUT' ? 60_000 : 20_000);
@@ -153,20 +150,20 @@ async function github<T>(path: string, token: string, method = 'GET', body?: unk
     : data as T;
 }
 
-function repoPath(owner: string, repo: string): string {
-  return `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+function repoPath(repo: string): string {
+  return `/repos/${repo.split('/').map(encodeURIComponent).join('/')}`;
 }
 
-export async function getRepository(owner: string, repo: string, token: string): Promise<RepoInfo> {
-  return github<RepoInfo>(repoPath(owner, repo), token);
+export async function getRepository(repo: string, token: string): Promise<RepoInfo> {
+  return github<RepoInfo>(repoPath(repo), token);
 }
 
-export async function getTree(owner: string, repo: string, treeSha: string, token: string): Promise<RepoTree> {
-  return github<RepoTree>(`${repoPath(owner, repo)}/git/trees/${encodeURIComponent(treeSha)}?recursive=1`, token);
+export async function getTree(repo: string, treeSha: string, token: string): Promise<RepoTree> {
+  return github<RepoTree>(`${repoPath(repo)}/git/trees/${encodeURIComponent(treeSha)}?recursive=1`, token);
 }
 
-export async function getBranchHead(owner: string, repo: string, branch: string, token: string, etag?: string): Promise<{ sha: string; etag: string | null; unchanged: boolean }> {
-  const refPath = `${repoPath(owner, repo)}/git/ref/heads/${branch.split('/').map(encodeURIComponent).join('/')}`;
+export async function getBranchHead(repo: string, branch: string, token: string, etag?: string): Promise<{ sha: string; etag: string | null; unchanged: boolean }> {
+  const refPath = `${repoPath(repo)}/git/ref/heads/${branch.split('/').map(encodeURIComponent).join('/')}`;
   const result = await github<{ object: { sha: string } }>(refPath, token, 'GET', undefined, etag ? { 'If-None-Match': etag } : {});
   return result.unchanged
     ? { sha: '', etag: result.etag ?? etag ?? null, unchanged: true }
@@ -178,20 +175,20 @@ function decodeBase64Bytes(content: string): Uint8Array {
   return Uint8Array.from(binary, character => character.charCodeAt(0));
 }
 
-async function getBlobBytes(owner: string, repo: string, sha: string, token: string): Promise<Uint8Array> {
-  const blob = await github<{ encoding: string; content: string }>(`${repoPath(owner, repo)}/git/blobs/${encodeURIComponent(sha)}`, token);
+async function getBlobBytes(repo: string, sha: string, token: string): Promise<Uint8Array> {
+  const blob = await github<{ encoding: string; content: string }>(`${repoPath(repo)}/git/blobs/${encodeURIComponent(sha)}`, token);
   if (blob.encoding !== 'base64') throw new Error('GitHub returned an unsupported file format.');
   return decodeBase64Bytes(blob.content);
 }
 
-export async function getBlob(owner: string, repo: string, sha: string, token: string): Promise<string> {
-  const text = decodeTextContent(await getBlobBytes(owner, repo, sha, token));
+export async function getTextBySha(repo: string, sha: string, token: string): Promise<string> {
+  const text = decodeTextContent(await getBlobBytes(repo, sha, token));
   if (text === null) throw new NotTextError();
   return text;
 }
 
-export async function getAttachment(owner: string, repo: string, sha: string, token: string, mediaType: string): Promise<Blob> {
-  const bytes = await getBlobBytes(owner, repo, sha, token);
+export async function getAttachment(repo: string, sha: string, token: string, mediaType: string): Promise<Blob> {
+  const bytes = await getBlobBytes(repo, sha, token);
   return new Blob([new Uint8Array(bytes).buffer], { type: mediaType });
 }
 
@@ -209,20 +206,20 @@ function encodeBase64(text: string): string {
   return btoa(binary);
 }
 
-function contentPath(owner: string, repo: string, path: string): string {
-  return `${repoPath(owner, repo)}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
+function contentPath(repo: string, path: string): string {
+  return `${repoPath(repo)}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
 }
 
-export async function getFile(owner: string, repo: string, path: string, token: string): Promise<{ text: string; sha: string }> {
-  const file = await github<{ content: string; encoding: string; sha: string }>(contentPath(owner, repo, path), token);
+export async function getFile(repo: string, path: string, token: string): Promise<{ text: string; sha: string }> {
+  const file = await github<{ content: string; encoding: string; sha: string }>(contentPath(repo, path), token);
   if (file.encoding !== 'base64') throw new Error('GitHub returned an unsupported file format.');
   const text = decodeTextContent(decodeBase64Bytes(file.content));
   if (text === null) throw new NotTextError();
   return { text, sha: file.sha };
 }
 
-export async function putFile(owner: string, repo: string, path: string, token: string, sha: string | null, text: string): Promise<SavedContent> {
-  return github<SavedContent>(contentPath(owner, repo, path), token, 'PUT', {
+export async function putFile(repo: string, path: string, token: string, sha: string | null, text: string): Promise<SavedContent> {
+  return github<SavedContent>(contentPath(repo, path), token, 'PUT', {
     message: `${sha === null ? 'Create' : 'Update'} ${path.slice(path.lastIndexOf('/') + 1)}`,
     content: encodeBase64(text),
     ...(sha === null ? {} : { sha }),

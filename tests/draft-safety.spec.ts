@@ -1,18 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
-import { DEFAULT_REPO, FIXTURE_TOKEN, StandInGitHub } from './support/stand-in-github';
+import { connect } from './support/app';
+import { FIXTURE_TOKEN, StandInGitHub } from './support/stand-in-github';
 
 const PATH = 'Area/List.md';
 const ORIGINAL = '# List\n\nintro\n\none\n\n- [ ] first\n- [ ] second\n\nlast\n';
 const OTHER_CHANGE = ORIGINAL.replace('last', 'last\n\nadded elsewhere').replace('# List', '# List\n\n- [ ] new elsewhere');
-
-async function connect(page: Page, github: StandInGitHub) {
-  await github.install(page);
-  await page.goto('/');
-  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
-  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
-  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
-}
 
 async function open(page: Page, files: Array<[string, string]> = [[PATH, ORIGINAL]], options: { truncated?: boolean } = {}) {
   const github = new StandInGitHub({ files: new Map(files), ...options });
@@ -95,8 +87,8 @@ test('a conflict can be resolved part by part after hand-editing and reopening',
   await page.getByLabel('Combined note text').fill('combined by hand');
   await page.reload();
   await expect(page.getByLabel('Combined note text')).toHaveValue('combined by hand');
-  page.once('dialog', dialog => void dialog.accept());
   await page.getByRole('button', { name: 'Keep GitHub' }).first().click();
+  await page.getByRole('button', { name: 'Replace my edits' }).click();
   await expect(page.getByRole('button', { name: 'Save resolved note' })).toBeDisabled();
   await page.getByRole('button', { name: 'Keep yours' }).last().click();
   await page.getByRole('button', { name: 'Save resolved note' }).click();
@@ -223,8 +215,8 @@ test('discarding a draft shows the newest version', async ({ page }) => {
   const github = await open(page);
   await page.getByRole('checkbox').first().click();
   github.changeFromElsewhere(PATH, OTHER_CHANGE);
-  page.once('dialog', dialog => void dialog.accept());
   await page.getByRole('button', { name: 'Discard draft' }).click();
+  await page.getByRole('button', { name: 'Discard for good' }).click();
   await expect(page.locator('.markdown-body')).toContainText('added elsewhere');
 });
 

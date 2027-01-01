@@ -1,13 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import { DEFAULT_REPO, FIXTURE_TOKEN, StandInGitHub } from './support/stand-in-github';
+import { connect } from './support/app';
+import { StandInGitHub } from './support/stand-in-github';
 
 async function connected(page: Page, github = new StandInGitHub()) {
-  await github.install(page);
-  await page.goto('/');
-  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
-  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
-  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+  await connect(page, github);
   return github;
 }
 
@@ -174,7 +170,7 @@ test('hidden files and folders are opt-in, remembered, and hidden text files ope
   await page.reload();
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(page.getByRole('checkbox', { name: 'Show hidden files and folders' })).toBeChecked();
-  await page.getByRole('link', { name: 'All notes' }).click();
+  await page.getByRole('link', { name: 'Notes repo' }).click();
   await page.getByRole('searchbox', { name: 'Find a note' }).fill('secret');
   await expect(page.getByRole('link', { name: /Secret/ })).toBeVisible();
   expect(github.requests.filter(request => request.path.includes('/git/trees/'))).toHaveLength(2);

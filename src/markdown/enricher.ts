@@ -1,6 +1,5 @@
 import type { Token } from 'markdown-it';
 
-
 export function allTokens(tokens: Token[]): Token[] {
   const result: Token[] = [];
   for (const token of tokens) {
@@ -13,5 +12,3 @@ export function allTokens(tokens: Token[]): Token[] {
 export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!);
 }
-
-

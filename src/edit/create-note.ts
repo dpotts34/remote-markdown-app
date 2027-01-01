@@ -1,5 +1,5 @@
 import { getFile, GitHubError, putFile } from '../github/api';
-import { hashText, readDraft, removeDraft, restoreLineEndings, updateDraft, type NoteDraft } from './drafts';
+import { hashText, readDraft, removeDraft, restoreLineEndings, startingFrom, updateDraft, type NoteDraft } from './drafts';
 import { performSave, runExclusiveSave, type SaveResult, type SavedCommit, type UpdateFileSha } from './save';
 
 export function titleProblem(title: string): string {
@@ -59,17 +59,11 @@ async function performCreateSave(
   const working = options.fromDeleted ? { ...draft, baseSha: null, sha: '' } : draft;
   const editorText = working.text;
   const sentText = restoreLineEndings(working.baseText, editorText);
-  const [owner, repo] = working.repo.split('/');
   if (working.lastSentHash) {
     try {
-      const current = await getFile(owner, repo, working.path, token);
+      const current = await getFile(working.repo, working.path, token);
       if (await hashText(current.text) === working.lastSentHash) {
-        const rebased = updateDraft(working.repo, working.path, {
-          baseText: current.text,
-          baseSha: current.sha,
-          sha: current.sha,
-          lastSentHash: undefined,
-        });
+        const rebased = updateDraft(working.repo, working.path, startingFrom(current));
         if (!rebased) return { type: 'failed', error: new Error('Could not read the current draft.') };
         return saveResult(await performSave(rebased, token, addFile));
       }
@@ -84,7 +78,7 @@ async function performCreateSave(
   let sha: string;
   let commit: SavedCommit | undefined;
   try {
-    const response = await putFile(owner, repo, working.path, token, null, sentText);
+    const response = await putFile(working.repo, working.path, token, null, sentText);
     sha = response.content.sha;
     if (response.commit?.sha && response.commit.parents?.[0]?.sha) {
       commit = { sha: response.commit.sha, parentSha: response.commit.parents[0].sha };
@@ -94,7 +88,7 @@ async function performCreateSave(
       return { type: 'failed', error };
     }
     try {
-      const current = await getFile(owner, repo, working.path, token);
+      const current = await getFile(working.repo, working.path, token);
       if (current.text !== sentText) return error instanceof GitHubError ? { type: 'name-taken' } : { type: 'failed', error };
       sha = current.sha;
     } catch (readError) {
@@ -105,6 +99,6 @@ async function performCreateSave(
   addFile(working.path, sha, commit);
   const currentDraft = readDraft(working.repo, working.path);
   if (currentDraft?.text === editorText) removeDraft(working.repo, working.path);
-  else if (currentDraft) updateDraft(working.repo, working.path, { baseText: sentText, baseSha: sha, sha, lastSentHash: undefined });
+  else if (currentDraft) updateDraft(working.repo, working.path, startingFrom({ text: sentText, sha }));
   return { type: 'saved' };
 }

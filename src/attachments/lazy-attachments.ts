@@ -1,17 +1,17 @@
 import MarkdownIt, { type Token } from 'markdown-it';
-import type { NoteFile } from '../files/file-list';
-import { getAttachment, getBlob } from '../github/api';
+import type { RepoEntry } from '../files/file-list';
+import { getAttachment, getTextBySha } from '../github/api';
 import { diagramEnricher } from '../markdown/diagram-enricher';
 import { headingId } from '../markdown/heading-id';
 import { mathEnricher } from '../markdown/math-enricher';
-import { noteRoute } from '../markdown/resolve-note-link';
-import { renderMarkdownAsync } from '../markdown/render';
+import { hrefForFile } from '../routes/router';
+import { imageMediaType, isNote } from '../files/file-kind';
+import { renderMarkdown } from '../markdown/render';
 
 interface Options {
-  owner: string;
   repo: string;
   token: string;
-  files: NoteFile[];
+  files: RepoEntry[];
   currentPath: string;
   cache: Map<string, Promise<Blob>>;
   urls: Map<string, string>;
@@ -50,7 +50,7 @@ export function observeAttachments(root: HTMLElement, options: Options): () => v
     if (!file) return;
     let blob = options.cache.get(file.sha);
     if (!blob) {
-      blob = getAttachment(options.owner, options.repo, file.sha, options.token, imageType(file.path));
+      blob = getAttachment(options.repo, file.sha, options.token, imageMediaType(file.path));
       options.cache.set(file.sha, blob);
     }
     try {
@@ -85,13 +85,13 @@ export function observeAttachments(root: HTMLElement, options: Options): () => v
     const path = embed.dataset.embedPath ?? '';
     const title = embed.dataset.embedTitle ?? path;
     const file = path ? filesByPath.get(path) : undefined;
-    if (!file || !file.path.toLowerCase().endsWith('.md')) {
+    if (!file || !isNote(file.path)) {
       embed.textContent = `Missing embedded note: ${title}`;
       return;
     }
     const link = document.createElement('a');
     link.className = 'internal-link';
-    link.href = noteRoute(file.path, embed.dataset.embedHeading);
+    link.href = hrefForFile(file.path, embed.dataset.embedHeading);
     link.textContent = title;
     if (chain.includes(file.path) || depth >= MAX_EMBED_DEPTH) {
       embed.replaceChildren(link);
@@ -100,12 +100,12 @@ export function observeAttachments(root: HTMLElement, options: Options): () => v
     try {
       let content = options.noteCache.get(file.sha);
       if (!content) {
-        content = getBlob(options.owner, options.repo, file.sha, options.token);
+        content = getTextBySha(options.repo, file.sha, options.token);
         options.noteCache.set(file.sha, content);
       }
       const markdown = await content;
       const section = selectSection(markdown, embed.dataset.embedHeading ?? '');
-      const html = await renderMarkdownAsync(section, options.files, file.path, [mathEnricher, diagramEnricher], false);
+      const html = await renderMarkdown(section, options.files, file.path, [mathEnricher, diagramEnricher], false);
       if (!active) return;
       observer.unobserve(embed);
       loading.delete(embed);
@@ -184,11 +184,4 @@ function selectSection(source: string, heading: string): string {
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function imageType(path: string): string {
-  const extension = path.split('.').pop()?.toLowerCase();
-  if (extension === 'svg') return 'image/svg+xml';
-  if (extension === 'jpg') return 'image/jpeg';
-  return `image/${extension}`;
 }

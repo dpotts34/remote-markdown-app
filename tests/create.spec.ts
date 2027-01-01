@@ -1,13 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import { DEFAULT_REPO, FIXTURE_TOKEN, StandInGitHub } from './support/stand-in-github';
+import { connect } from './support/app';
+import { StandInGitHub } from './support/stand-in-github';
 
 async function connected(page: Page, github = new StandInGitHub()) {
-  await github.install(page);
-  await page.goto('/');
-  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
-  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
-  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+  await connect(page, github);
   return github;
 }
 
@@ -125,7 +121,7 @@ test('a blank create draft can be discarded and Back does not leave an empty dra
   await page.getByLabel('Note text').fill('draft text');
   await page.getByRole('button', { name: 'Discard' }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
-  await page.getByRole('dialog').getByRole('button', { name: 'Discard draft' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Discard for good' }).click();
   await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
   await page.goto('/#/folder/Folder');
   await expect(page.getByRole('link', { name: 'Typed Draft' })).toHaveCount(0);
@@ -142,7 +138,7 @@ test('new-note drafts are listed by name before sign-out removes them', async ({
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('Folder/Unsaved note.md')).toBeVisible();
   await dialog.getByRole('button', { name: 'Sign out and remove drafts' }).click();
-  await expect(page.getByRole('button', { name: 'Connect repository' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Connect to Notes repo' })).toBeVisible();
   expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('remote-markdown-draft:')))).toEqual([]);
 });
 
@@ -191,7 +187,7 @@ test('a folder-qualified faded link creates its target folder and note', async (
   expect(github.files.get('Folder/Missing folder/New note.md')).toBe('followed the link');
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(page.getByRole('heading', { name: 'Read me' })).toBeVisible();
-  await expect(page.locator('a.internal-link')).toHaveClass(/internal-link/);
+  
   await expect(page.locator('a.is-missing')).toHaveCount(0);
 });
 
@@ -215,9 +211,9 @@ test('refresh leaves an open create form untouched', async ({ page }) => {
   await page.getByRole('button', { name: 'Refresh' }).click();
   await page.getByRole('button', { name: 'New note' }).click();
   await page.getByLabel('Title').fill('Still here');
+  await refreshedTree;
   await expect(page.getByLabel('Title')).toHaveValue('Still here');
   await expect(page.getByRole('button', { name: 'Create note' })).toBeEnabled();
-  await refreshedTree;
 });
 
 test('refresh leaves an open new-note draft untouched', async ({ page }) => {
@@ -236,18 +232,18 @@ test('refresh leaves an open new-note draft untouched', async ({ page }) => {
 
 test('faded links suggest a folder near the note they are in', async ({ page }) => {
   await connected(page, new StandInGitHub({ files: new Map([
-    ['Vault/Area/Current.md', '[[Bare]] [[topics/Shared]] [[Nowhere/Deep]] [[Bare heading#Part]] [markdown](Plain%20note.md) [parent](../Upper.md)'],
-    ['Vault/Topics/Known.md', 'known'],
+    ['Area/Area/Current.md', '[[Bare]] [[topics/Shared]] [[Nowhere/Deep]] [[Bare heading#Part]] [markdown](Plain%20note.md) [parent](../Upper.md)'],
+    ['Area/Topics/Known.md', 'known'],
   ]) }));
   for (const [link, folder, title] of [
-    ['Bare', 'Vault/Area', 'Bare'],
-    ['topics/Shared', 'Vault/Topics', 'Shared'],
-    ['Nowhere/Deep', 'Vault/Area/Nowhere', 'Deep'],
-    ['Bare heading', 'Vault/Area', 'Bare heading'],
-    ['markdown', 'Vault/Area', 'Plain note'],
-    ['parent', 'Vault', 'Upper'],
+    ['Bare', 'Area/Area', 'Bare'],
+    ['topics/Shared', 'Area/Topics', 'Shared'],
+    ['Nowhere/Deep', 'Area/Area/Nowhere', 'Deep'],
+    ['Bare heading', 'Area/Area', 'Bare heading'],
+    ['markdown', 'Area/Area', 'Plain note'],
+    ['parent', 'Area', 'Upper'],
   ]) {
-    await page.goto('/#/note/Vault%2FArea%2FCurrent.md');
+    await page.goto('/#/note/Area%2FArea%2FCurrent.md');
     await page.getByRole('link', { name: link, exact: true }).click();
     await page.getByRole('button', { name: 'Create note' }).click();
     await expect(page.getByLabel('Folder')).toHaveValue(folder);

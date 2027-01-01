@@ -11,9 +11,9 @@ test.use({ serviceWorkers: 'allow' });
 
 async function connect(page: Page, github: StandInGitHub) {
   await page.goto(basePath);
-  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
+  await page.getByLabel('Notes repo').fill(DEFAULT_REPO);
   await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await page.getByRole('button', { name: 'Connect to Notes repo' }).click();
   await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
   await expect.poll(() => github.requests.length).toBeGreaterThan(0);
 }
@@ -119,7 +119,7 @@ test('phone layout keeps readable fields and accessible text contrast in both th
 
 test('going offline and online preserves setup values', async ({ page, context }) => {
   await page.goto(basePath);
-  const repo = page.getByLabel('Notes repository');
+  const repo = page.getByLabel('Notes repo');
   const token = page.getByLabel('Access token');
   await repo.fill('demo/notes');
   await token.fill('fixture-token');
@@ -132,7 +132,6 @@ test('going offline and online preserves setup values', async ({ page, context }
   await expect(repo).toHaveValue('demo/notes');
   await expect(token).toHaveValue('fixture-token');
 });
-
 
 test('updates wait for old pages, load removed old chunks, and start the clean new build next time', async ({ browser }) => {
   test.setTimeout(90_000);

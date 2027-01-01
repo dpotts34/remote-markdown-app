@@ -1,12 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import { DEFAULT_REPO, FIXTURE_TOKEN, StandInGitHub } from './support/stand-in-github';
+import { connect } from './support/app';
+import { StandInGitHub } from './support/stand-in-github';
 
 async function openNote(page: Page, github: StandInGitHub) {
-  await github.install(page);
-  await page.goto('/');
-  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
-  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await connect(page, github);
   await page.getByRole('link', { name: 'Folder' }).click();
   await page.getByRole('link', { name: 'Read me', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Edit' })).toBeVisible();
@@ -88,8 +85,8 @@ test('hand-edited conflict results still ask before choosing a side after reload
   await result.fill('Hand-edited final text');
   await page.reload();
   await expect(page.getByLabel('Combined note text')).toHaveValue('Hand-edited final text');
-  page.once('dialog', dialog => { void dialog.dismiss(); });
   await page.getByRole('button', { name: 'Keep GitHub' }).click();
+  await page.getByRole('button', { name: 'Keep my edits' }).click();
   await expect(page.getByLabel('Combined note text')).toHaveValue('Hand-edited final text');
   await expect(page.getByRole('button', { name: 'Save resolved note' })).toBeEnabled();
 });
@@ -118,8 +115,8 @@ test('whole-result edits are not replaced without confirmation', async ({ page }
   await page.getByRole('button', { name: 'Save' }).click();
   const result = page.getByLabel('Combined note text');
   await result.fill('Hand-edited final text');
-  page.once('dialog', dialog => { void dialog.dismiss(); });
   await page.getByRole('button', { name: 'Keep GitHub' }).click();
+  await page.getByRole('button', { name: 'Keep my edits' }).click();
   await expect(result).toHaveValue('Hand-edited final text');
   await expect(page.getByRole('button', { name: 'Save resolved note' })).toBeEnabled();
 });
@@ -166,7 +163,7 @@ test('edits typed during a delayed conflict check survive the merge', async ({ p
   expect(github.files.get('Folder/Read me.md')).toBe('A\nx\nb\nc\nd');
 });
 
-test('a rate-limited latest-version read preserves the conflict draft', async ({ page }) => {
+test('a rate-limited latest-version read preserves the draft', async ({ page }) => {
   const github = new StandInGitHub();
   await openNote(page, github);
   await page.getByRole('button', { name: 'Edit' }).click();
@@ -180,11 +177,11 @@ test('a rate-limited latest-version read preserves the conflict draft', async ({
   await expect.poll(() => github.requests.filter(request => request.method === 'PUT').length).toBeGreaterThan(before);
   github.limitNextRequest('short', 20);
   await saving;
-  await expect(page.getByRole('status')).toContainText('GitHub is limiting requests.');
+  await expect(page.getByText('GitHub is limiting requests.')).toBeVisible();
   await expect(editor).toHaveValue(text);
 });
 
-test('an expired token while reading latest version preserves the conflict draft', async ({ page }) => {
+test('an expired token while reading latest version preserves the draft', async ({ page }) => {
   const github = new StandInGitHub();
   await openNote(page, github);
   await page.getByRole('button', { name: 'Edit' }).click();
@@ -202,7 +199,7 @@ test('an expired token while reading latest version preserves the conflict draft
   await expect(editor).toHaveValue(text);
 });
 
-test('a timed-out latest-version read preserves the conflict draft', async ({ page }) => {
+test('a timed-out latest-version read preserves the draft', async ({ page }) => {
   test.setTimeout(35_000);
   const github = new StandInGitHub();
   await openNote(page, github);

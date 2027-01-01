@@ -1,6 +1,7 @@
 import { createContext, type ComponentChildren } from 'preact';
 import { useContext, useEffect, useRef, useState } from 'preact/hooks';
-import { loadFileList, type NoteFile } from './file-list';
+import { titleOf } from './paths';
+import { loadFileList, type RepoEntry } from './file-list';
 import { checkForChanges, type ChangeCheck } from './change-checker';
 import { usePullRefresh } from './pull-refresh';
 import { failureMessage } from '../session/failures';
@@ -8,7 +9,7 @@ import type { UpdateFileSha } from '../edit/save';
 import type { SavedSettings } from '../session/settings';
 
 interface SharedFileList {
-  files: NoteFile[];
+  files: RepoEntry[];
   /** False while the list hasn't loaded, when `files` says nothing about what exists. */
   loaded: boolean;
   truncated: boolean;
@@ -20,20 +21,20 @@ interface SharedFileList {
   refresh(): void;
   recordSave: UpdateFileSha;
   /** Resolves to the list as it is on GitHub now. */
-  currentFiles(): Promise<NoteFile[]>;
+  currentFiles(): Promise<RepoEntry[]>;
 }
 
 const FileListContext = createContext<SharedFileList | null>(null);
 
 interface Props {
   settings: SavedSettings;
-  initialFiles: { files: NoteFile[]; truncated: boolean; commitSha: string; etag: string | null } | null;
+  initialFiles: { files: RepoEntry[]; truncated: boolean; commitSha: string; etag: string | null } | null;
   retrySignal: number;
   children: ComponentChildren;
 }
 
 export function RepositoryFileList({ settings, initialFiles, retrySignal, children }: Props) {
-  const [files, setFiles] = useState<NoteFile[] | null>(initialFiles?.files ?? null);
+  const [files, setFiles] = useState<RepoEntry[] | null>(initialFiles?.files ?? null);
   const [truncated, setTruncated] = useState(initialFiles?.truncated ?? false);
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState('');
@@ -56,14 +57,13 @@ export function RepositoryFileList({ settings, initialFiles, retrySignal, childr
     refreshingRef.current = true;
     setRefreshing(true);
     const currentSettings = currentSettingsRef.current;
-    const [owner, repo] = currentSettings.repo.split('/');
     try {
       let commitAtRequest = known.current?.commitSha;
-      let result = await loadFileList(owner, repo, currentSettings.branch, currentSettings.token);
+      let result = await loadFileList(currentSettings.repo, currentSettings.branch, currentSettings.token);
       while (known.current?.commitSha !== commitAtRequest) {
         commitAtRequest = known.current?.commitSha;
         const latestSettings = currentSettingsRef.current;
-        result = await loadFileList(owner, repo, latestSettings.branch, latestSettings.token);
+        result = await loadFileList(latestSettings.repo, latestSettings.branch, latestSettings.token);
       }
       setFiles(result.files);
       setTruncated(result.truncated);
@@ -84,7 +84,7 @@ export function RepositoryFileList({ settings, initialFiles, retrySignal, childr
       if (!current) return current;
       const existing = current.findIndex(file => file.path === path);
       if (existing >= 0) return current.map((file, index) => index === existing ? { ...file, sha } : file);
-      return [...current, { path, sha, type: 'blob', name: path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '') }];
+      return [...current, { path, sha, type: 'blob', name: titleOf(path) }];
     });
     if (commit && known.current?.commitSha === commit.parentSha) {
       known.current = { ...known.current, commitSha: commit.sha };
@@ -93,12 +93,11 @@ export function RepositoryFileList({ settings, initialFiles, retrySignal, childr
 
   const pullPrompt = usePullRefresh(refresh, files !== null);
 
-  async function currentFiles(): Promise<NoteFile[]> {
+  async function currentFiles(): Promise<RepoEntry[]> {
     const { repo, branch, token } = currentSettingsRef.current;
     const shown = known.current;
     if (files && shown && (await checkForChanges(repo, branch, token, shown))?.commitSha === shown.commitSha) return files;
-    const [owner, name] = repo.split('/');
-    return (await loadFileList(owner, name, branch, token)).files;
+    return (await loadFileList(repo, branch, token)).files;
   }
 
   useEffect(() => { if (failed) reload(); }, [retrySignal]);
@@ -107,9 +106,8 @@ export function RepositoryFileList({ settings, initialFiles, retrySignal, childr
     if (initialFiles && attempt === 0) return;
     let active = true;
     setFailed('');
-    const [owner, repo] = settings.repo.split('/');
     const { branch, token } = currentSettingsRef.current;
-    loadFileList(owner, repo, branch, token)
+    loadFileList(settings.repo, branch, token)
       .then(result => {
         if (active) {
           setFiles(result.files);

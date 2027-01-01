@@ -1,11 +1,12 @@
 import { useLayoutEffect, useState } from 'preact/hooks';
 import { titleOf } from '../files/paths';
-import { childrenOf, isHidden, type NoteFile } from '../files/file-list';
+import { childrenOf, isHidden, type RepoEntry } from '../files/file-list';
 import { INITIAL_VISIBLE_ROWS, readVisibleRows, saveVisibleRows } from '../routes/list-depth';
 import { RefreshControls, RefreshMessages } from './refresh-controls';
+import { hrefForFile, hrefForFolder } from '../routes/router';
 
 interface Props {
-  files: NoteFile[];
+  files: RepoEntry[];
   path: string;
   showHidden: boolean;
   onOpen(path: string, isFolder: boolean): void;
@@ -27,22 +28,22 @@ export function FolderScreen({ files, path, showHidden, onOpen, onBack, onCreate
   return <>
     <header class="screen-header">
       {path && <button class="back-button" onClick={() => onBack(parent)} aria-label="Back to folder">‹</button>}
-      <div><div class="eyebrow">NOTES REPOSITORY</div><h1>Folders</h1></div>
+      <div><div class="eyebrow">NOTES REPO</div><h1>Folders</h1></div>
       <RefreshControls />
     </header>
     <RefreshMessages />
     <nav class="breadcrumbs" aria-label="Folder path">
-      <a href="#/folder/" onClick={(event) => { event.preventDefault(); onOpen('', true); }}>All notes</a>
+      <a href="#/folder/" onClick={(event) => { event.preventDefault(); onOpen('', true); }}>Notes repo</a>
       {crumbs.map((crumb, index) => {
         const target = crumbs.slice(0, index + 1).join('/');
-        return <span key={target}><span aria-hidden="true"> / </span><a href={`#/folder/${encodeURIComponent(target)}`} onClick={(event) => { event.preventDefault(); onOpen(target, true); }}>{crumb}</a></span>;
+        return <span key={target}><span aria-hidden="true"> / </span><a href={hrefForFolder(target)} onClick={(event) => { event.preventDefault(); onOpen(target, true); }}>{crumb}</a></span>;
       })}
     </nav>
     <div class="browse-tools"><button class="secondary-button" onClick={() => onCreate(path)}>New note</button></div>
     {children.length > visibleCount && <p class="small-note">Showing {visibleCount} of {children.length} items</p>}
 
     {children.length ? <ul class="file-list">{children.slice(0, visibleCount).map(item => <li key={item.path}>
-      <a href={`#/${item.type === 'tree' ? 'folder' : 'note'}/${encodeURIComponent(item.path)}`} onClick={(event) => { event.preventDefault(); onOpen(item.path, item.type === 'tree'); }}>
+      <a href={item.type === 'tree' ? hrefForFolder(item.path) : hrefForFile(item.path)} onClick={(event) => { event.preventDefault(); onOpen(item.path, item.type === 'tree'); }}>
         <span class="file-icon" aria-hidden="true">{item.type === 'tree' ? '▰' : '▤'}</span><span>{item.name}{draftPaths.has(item.path) && <small class="draft-label">Draft</small>}</span><span class="chevron" aria-hidden="true">›</span>
       </a>
     </li>)}</ul> : <p class="empty-state">This folder is empty.</p>}

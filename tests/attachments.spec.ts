@@ -1,13 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import { DEFAULT_REPO, FIXTURE_TOKEN, StandInGitHub } from './support/stand-in-github';
+import { connect } from './support/app';
+import { StandInGitHub } from './support/stand-in-github';
 
 async function openNote(page: Page, github: StandInGitHub, path: string) {
-  await github.install(page);
-  await page.goto('/');
-  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
-  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
-  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+  await connect(page, github);
   await page.evaluate(notePath => { location.hash = `#/note/${encodeURIComponent(notePath)}`; }, path);
   await expect(page.locator('.markdown-body')).toBeVisible();
 }
@@ -49,12 +45,7 @@ test('a failed embedded note download can be retried after scrolling away and ba
     ['Retry.md', `${longText}\n\n![[Embedded]]`],
     ['Embedded.md', '# Embedded note'],
   ]) });
-  await github.install(page);
-  await page.goto('/');
-  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
-  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
-  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+  await connect(page, github);
   await page.evaluate(() => { location.hash = '#/note/Retry.md'; });
   await expect(page.locator('.markdown-body')).toBeVisible();
   github.failNextBlobRead();
@@ -80,12 +71,7 @@ test('folders list supported images and PDFs', async ({ page }) => {
     ['Folder/picture.png', Uint8Array.from([1, 2, 3])],
     ['Folder/guide.pdf', pdf],
   ]) });
-  await github.install(page);
-  await page.goto('/');
-  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
-  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
-  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+  await connect(page, github);
   await page.evaluate(() => { location.hash = '#/folder/Folder'; });
   await expect(page.getByRole('link', { name: /picture\.png/ })).toBeVisible();
   await expect(page.getByRole('link', { name: /guide\.pdf/ })).toBeVisible();
@@ -165,12 +151,7 @@ test('block embeds include the complete list item and report missing targets', a
 
 test('PDF canvases scale for zoom and release distant pages', async ({ page }) => {
   const github = new StandInGitHub({ files: new Map([['Long.pdf', makePdf(42)]]) });
-  await github.install(page);
-  await page.goto('/');
-  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
-  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
-  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+  await connect(page, github);
   await page.evaluate(() => { location.hash = '#/pdf/Long.pdf'; });
   const canvases = page.locator('.pdf-page canvas');
   await expect(canvases).toHaveCount(42);
@@ -190,12 +171,7 @@ test('PDF canvases scale for zoom and release distant pages', async ({ page }) =
 
 test('PDF pages remain visible under the app security policy', async ({ page }) => {
   const github = new StandInGitHub({ files: new Map<string, string | Uint8Array>([['guide.pdf', makePdf()]]) });
-  await github.install(page);
-  await page.goto('/');
-  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
-  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
-  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+  await connect(page, github);
   await page.evaluate(() => { location.hash = '#/pdf/guide.pdf'; });
   await expect(page.locator('.pdf-page canvas')).toBeVisible();
 });

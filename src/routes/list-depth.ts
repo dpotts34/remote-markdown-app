@@ -1,6 +1,6 @@
 import { replaceHistoryState } from './scroll';
 
-const VISIBLE_ROWS_KEY = 'remoteMarkdownVisibleRows';
+export const VISIBLE_ROWS_KEY = 'remoteMarkdownVisibleRows';
 export const INITIAL_VISIBLE_ROWS = 100;
 
 export function readVisibleRows(): number {

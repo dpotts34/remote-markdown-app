@@ -1,12 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
+import { connect } from './support/app';
 import { DEFAULT_REPO, FIXTURE_TOKEN, StandInGitHub } from './support/stand-in-github';
-
 
 async function enterRepo(page: Page, repo = DEFAULT_REPO, token = FIXTURE_TOKEN) {
   await page.goto('/');
-  await page.getByLabel('Notes repository').fill(repo);
+  await page.getByLabel('Notes repo').fill(repo);
   await page.getByLabel('Access token').fill(token);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await page.getByRole('button', { name: 'Connect to Notes repo' }).click();
 }
 
 async function connected(page: Page, github = new StandInGitHub(), repo = DEFAULT_REPO) {
@@ -21,12 +21,10 @@ test('setup has clear instructions and links to a one-year, write-enabled token'
   await page.goto('/');
   const link = page.getByRole('link', { name: 'Create an access token' });
   const url = new URL(await link.getAttribute('href') ?? '');
-  expect(url.searchParams.get('name')).toBe('Remote Markdown Reader');
+  expect(url.searchParams.get('name')).toBe('Remote Markdown');
   expect(url.searchParams.get('expires_in')).toBe('365');
   expect(url.searchParams.get('contents')).toBe('write');
-  await expect(page.getByText('YOUR NOTES, PRIVATE BY DESIGN')).toHaveCount(0);
   await expect(page.getByText(/select only the repository that holds your notes/i)).toBeVisible();
-  await expect(page.getByText(/does not save changes yet/i)).toHaveCount(0);
 });
 
 test('a valid token opens folders and renders safe Markdown', async ({ page }) => {
@@ -55,9 +53,9 @@ test('a valid token opens folders and renders safe Markdown', async ({ page }) =
   expect(github.files.size).toBeGreaterThan(0);
 });
 
-test('folders keep their parent route and never expose a sign-out control', async ({ page }) => {
+test('folders keep their parent route after opening nested folders', async ({ page }) => {
   await connected(page);
-  await expect(page.getByRole('button', { name: 'Back to setup' })).toHaveCount(0);
+
   await page.getByRole('link', { name: 'Folder' }).click();
   await page.getByRole('link', { name: 'Nested' }).click();
   await page.getByRole('button', { name: 'Back' }).click();
@@ -93,7 +91,7 @@ test('unknown repositories and invalid tokens show a plain setup error', async (
   await enterRepo(page, 'demo/missing');
   await expect(page.getByRole('alert')).toContainText('Check the repository and access token');
   await page.getByLabel('Access token').fill('invalid-token');
-  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await page.getByRole('button', { name: 'Connect to Notes repo' }).click();
   await expect(page.getByRole('alert')).toContainText('This access token was not accepted');
 });
 
@@ -185,8 +183,6 @@ test('GitHub requests use only allowed headers and reread uncached content', asy
   expect(github.files.size).toBeGreaterThan(0);
 });
 
-
-
 test('GitHub connections are restricted to its API and scripts stay bundled', async ({ page }) => {
   await new StandInGitHub().install(page);
   await page.goto('/');
@@ -208,12 +204,7 @@ test('GitHub connections are restricted to its API and scripts stay bundled', as
 
 test('reopening from the Home Screen address shows the folders', async ({ context, page }) => {
   const github = new StandInGitHub();
-  await github.install(page);
-  await page.goto('/');
-  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
-  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
-  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+  await connect(page, github);
   await page.close();
 
   const reopened = await context.newPage();

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { getAttachment } from '../github/api';
-import type { NoteFile } from '../files/file-list';
+import type { RepoEntry } from '../files/file-list';
 import type { SavedSettings } from '../session/settings';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 
 interface Props {
   settings: SavedSettings;
-  files: NoteFile[];
+  files: RepoEntry[];
   path: string;
   page?: number;
   onBack(): void;
@@ -23,12 +23,11 @@ export function PdfScreen({ settings, files, path, page: initialPage, onBack }: 
     let loaded: PDFDocumentProxy | undefined;
     const file = files.find(item => item.type === 'blob' && item.path === path);
     if (!file) { setError(true); return; }
-    const [owner, repo] = settings.repo.split('/');
     void (async () => {
       try {
         const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
         pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.mjs', import.meta.url).toString();
-        const blob = await getAttachment(owner, repo, file.sha, settings.token, 'application/pdf');
+        const blob = await getAttachment(settings.repo, file.sha, settings.token, 'application/pdf');
         // Use the platform's Helvetica-compatible system font rather than fetching pdf.js standard font data.
         const task = pdfjs.getDocument({
           data: await blob.arrayBuffer(),

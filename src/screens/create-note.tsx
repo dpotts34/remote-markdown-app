@@ -1,23 +1,24 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { UpdateFileSha } from '../edit/save';
-import { isHidden, type NoteFile } from '../files/file-list';
+import { isHidden, type RepoEntry } from '../files/file-list';
 import { titleOf } from '../files/paths';
 import { createDraft, saveNewDraft, titleProblem, type CreateSaveResult } from '../edit/create-note';
-import { readDraft, removeDraft, writeDraft } from '../edit/drafts';
+import { isNewNote, readDraft, removeDraft, writeDraft } from '../edit/drafts';
+import { DiscardDraftDialog } from './confirm-dialog';
 import { failureMessage } from '../session/failures';
 import type { SavedSettings } from '../session/settings';
 
 interface Props {
   settings: SavedSettings;
-  files: NoteFile[];
+  files: RepoEntry[];
   folder: string;
   title?: string;
   onBack(): void;
   onSaved: UpdateFileSha;
-  currentFiles(): Promise<NoteFile[]>;
+  currentFiles(): Promise<RepoEntry[]>;
 }
 
-function nameTaken(files: NoteFile[], path: string): boolean {
+function nameTaken(files: RepoEntry[], path: string): boolean {
   const expected = path.normalize('NFC').toLowerCase();
   return files.some(file => file.path.normalize('NFC').toLowerCase() === expected);
 }
@@ -26,7 +27,7 @@ export function CreateNoteScreen({ settings, files, currentFiles, folder: initia
   const [folder, setFolder] = useState(initialFolder);
   const [title, setTitle] = useState(initialTitle ?? '');
   const savedDraft = initialTitle ? readDraft(settings.repo, `${initialFolder ? `${initialFolder}/` : ''}${initialTitle}.md`) : null;
-  const existingDraft = savedDraft?.baseSha === null && savedDraft.sha === '' ? savedDraft : null;
+  const existingDraft = savedDraft && isNewNote(savedDraft) ? savedDraft : null;
   const [draftPath, setDraftPath] = useState(existingDraft?.path ?? '');
   const [text, setText] = useState(existingDraft?.text ?? '');
   const [renameFrom, setRenameFrom] = useState('');
@@ -116,19 +117,14 @@ export function CreateNoteScreen({ settings, files, currentFiles, folder: initia
       setTitle(titleOf(draftPath));
       setDraftPath('');
     }}>Choose another name</button></>}
-    {confirmDiscard && <div role="dialog" aria-modal="true" aria-labelledby="discard-heading" class="confirm-dialog">
-      <h2 id="discard-heading">Discard this draft?</h2>
-      <p>This permanently removes the draft from this phone.</p>
-      <button class="secondary-button" onClick={() => setConfirmDiscard(false)}>Keep draft</button>
-      <button onClick={() => { removeDraft(settings.repo, draftPath); onBack(); }}>Discard draft</button>
-    </div>}
+    {confirmDiscard && <DiscardDraftDialog onConfirm={() => { removeDraft(settings.repo, draftPath); onBack(); }} onCancel={() => setConfirmDiscard(false)} />}
   </main>;
 
   return <main class="panel note-panel">
     <header class="screen-header note-header"><button class="back-button" onClick={onBack} aria-label="Back">‹</button><h1>New note</h1></header>
     <label class="create-folder-label" for="create-folder">Folder</label>
     <select id="create-folder" aria-label="Folder" value={folder} onChange={event => setFolder((event.currentTarget as HTMLSelectElement).value)}>
-      {folders.map(value => <option value={value}>{value || 'Notes repository'}</option>)}
+      {folders.map(value => <option value={value}>{value || 'Notes repo'}</option>)}
     </select>
     <label class="create-title-label" for="create-title">Title<input id="create-title" aria-label="Title" value={title} onInput={event => setTitle((event.currentTarget as HTMLInputElement).value)} /></label>
     {!title && <p class="small-note">Enter a title before creating a note.</p>}

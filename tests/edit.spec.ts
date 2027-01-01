@@ -1,12 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import { DEFAULT_REPO, FIXTURE_TOKEN, StandInGitHub } from './support/stand-in-github';
+import { connect } from './support/app';
+import { StandInGitHub } from './support/stand-in-github';
 
 async function openNote(page: Page, github: StandInGitHub, path = 'Folder/Read me.md') {
-  await github.install(page);
-  await page.goto('/');
-  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
-  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await connect(page, github);
   if (path.startsWith('Folder/')) await page.getByRole('link', { name: 'Folder' }).click();
   if (path.startsWith('Attachments/')) await page.getByRole('link', { name: 'Attachments' }).click();
   await page.getByRole('link', { name: path.split('/').at(-1)!.replace(/\.md$/i, ''), exact: true }).click();
@@ -40,8 +37,8 @@ test('drafts survive reload and can be discarded', async ({ page }) => {
   await expect(page.locator('.draft-indicator')).toBeVisible();
   await page.getByRole('button', { name: 'Edit' }).click();
   await expect(page.getByLabel('Note text')).toHaveValue('unsaved but recoverable text');
-  page.once('dialog', dialog => { void dialog.accept(); });
   await page.getByRole('button', { name: 'Discard draft' }).click();
+  await page.getByRole('button', { name: 'Discard for good' }).click();
   await expect(page.locator('.markdown-body')).toContainText('A readable note');
 });
 
@@ -155,11 +152,7 @@ test('deleted files are distinguished from token permission failures', async ({ 
 
 test('invalid UTF-8 is reported as not editable', async ({ page }) => {
   const github = new StandInGitHub({ files: new Map([['invalid.txt', new Uint8Array([0xff, 0xfe, 0x80])]]) });
-  await github.install(page);
-  await page.goto('/');
-  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
-  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await connect(page, github);
   await page.getByRole('link', { name: 'invalid.txt', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText(/can't be shown as text/i);
 });
@@ -169,7 +162,7 @@ test('a lost save reply is recognized as committed on retry', async ({ page }) =
   await openNote(page, github);
   await page.getByRole('button', { name: 'Edit' }).click();
   const editor = page.getByLabel('Note text');
-  const updated = `${await editor.inputValue()}\\n\\nSaved before the reply was lost.`;
+  const updated = `${await editor.inputValue()}\n\nSaved before the reply was lost.`;
   await editor.fill(updated);
   github.loseNextSaveReply();
   await page.getByRole('button', { name: 'Save' }).click();
@@ -316,7 +309,7 @@ test('plain text files are editable', async ({ page }) => {
   const github = new StandInGitHub();
   await openNote(page, github, 'Attachments/README.txt');
   await page.getByRole('button', { name: 'Edit' }).click();
-  await page.getByLabel('Note text').fill('# Plain text attachment' + String.fromCharCode(10) + 'Changed.');
+  await page.getByLabel('File text').fill('# Plain text attachment' + String.fromCharCode(10) + 'Changed.');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Changed.')).toBeVisible();
   expect(github.files.get('Attachments/README.txt')).toBe('# Plain text attachment\nChanged.');
@@ -326,7 +319,7 @@ test('structured text files are editable', async ({ page }) => {
   const github = new StandInGitHub({ files: new Map([['config.json', '{\"enabled\":false}']]) });
   await openNote(page, github, 'config.json');
   await page.getByRole('button', { name: 'Edit' }).click();
-  await page.getByLabel('Note text').fill('{\"enabled\":true}');
+  await page.getByLabel('File text').fill('{\"enabled\":true}');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('{\"enabled\":true}')).toBeVisible();
   expect(github.files.get('config.json')).toBe('{\"enabled\":true}');
@@ -471,11 +464,12 @@ test('discard requires confirmation', async ({ page }) => {
   await openNote(page, github);
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByLabel('Note text').fill('draft that should not vanish silently');
-  let confirmed = false;
-  page.once('dialog', dialog => { confirmed = true; void dialog.accept(); });
   await page.getByRole('button', { name: 'Discard draft' }).click();
+  await page.getByRole('button', { name: 'Keep draft' }).click();
+  await expect(page.getByLabel('Note text')).toHaveValue('draft that should not vanish silently');
+  await page.getByRole('button', { name: 'Discard draft' }).click();
+  await page.getByRole('button', { name: 'Discard for good' }).click();
   await expect(page.getByRole('button', { name: 'Edit' })).toBeVisible();
-  expect(confirmed).toBeTruthy();
   await expect(page.getByText('This note has an unsaved draft.')).toHaveCount(0);
   await expect(page.locator('.markdown-body')).toContainText('A readable note');
 });

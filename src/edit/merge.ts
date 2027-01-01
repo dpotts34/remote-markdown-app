@@ -1,3 +1,5 @@
+import { splitLines, type Line } from './lines';
+
 export interface ConflictPart {
   start: number;
   end: number;
@@ -12,23 +14,8 @@ export interface MergeResult {
   conflicts: ConflictPart[];
 }
 
-interface Line { text: string; ending: string }
 interface Change { start: number; end: number; lines: Line[]; before?: Line; sideStart: number; sideEnd: number }
 type DiffStep = { type: 'equal' | 'insert' | 'delete'; baseIndex: number; sideIndex: number };
-
-function lines(text: string): Line[] {
-  const result: Line[] = [];
-  let start = 0;
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] !== '\r' && text[i] !== '\n') continue;
-    const size = text[i] === '\r' && text[i + 1] === '\n' ? 2 : 1;
-    result.push({ text: text.slice(start, i), ending: text.slice(i, i + size) });
-    i += size - 1;
-    start = i + 1;
-  }
-  if (start < text.length || result.length === 0) result.push({ text: text.slice(start), ending: '' });
-  return result;
-}
 
 function textOf(items: Line[]): string {
   return items.map(item => item.text + item.ending).join('');
@@ -149,9 +136,9 @@ export function combineLines(baseText: string, yoursText: string, theirsText: st
   const cleanTheirs = theirsText.startsWith(bom) ? theirsText.slice(1) : theirsText;
   if (cleanBase === cleanYours) return { text: cleanTheirs, conflicts: [] };
   if (cleanBase === cleanTheirs || cleanYours === cleanTheirs) return { text: cleanYours, conflicts: [] };
-  const base = lines(cleanBase);
-  const yourLines = lines(cleanYours);
-  const theirLines = lines(cleanTheirs);
+  const base = splitLines(cleanBase);
+  const yourLines = splitLines(cleanYours);
+  const theirLines = splitLines(cleanTheirs);
 
   const yours = changes(base, yourLines), theirs = changes(base, theirLines);
   const result: Line[] = [];

@@ -4,7 +4,7 @@ import type { Page, Route } from '@playwright/test';
 
 export const FIXTURE_TOKEN = 'fixture-token';
 export const DEFAULT_REPO = 'demo/notes';
-export const DEFAULT_NOTES = new Map<string, string>([
+export const DEFAULT_FILES = new Map<string, string>([
   ['Folder/Read me.md', '# A readable note\n\n| Item | Value |\n| --- | --- |\n| Made up | Safe |\n\n- [x] finished\n- second item\n\n> a note quote\n\n`inline code`\n\n```txt\nsample code\n```\n\n[Web link](https://example.org)\n\n<script>window.pwned = true</script><img src=x onerror="window.pwned = true">\n\n[Dangerous link](javascript:alert(1))'],
   ['Folder/Nested/Child.md', '# Child'],
   ['.hidden/Secret.md', '# Hidden note'],
@@ -117,17 +117,15 @@ export class StandInGitHub {
   private clashingSaves = 0;
   private readonly omitted = new Set<string>();
   private rejectNextSaveValue = false;
-  private readonly commitParents = new Map<string, string[]>();
   private tokenExpired = false;
   private nextLimit: { kind: 'hourly' | 'short'; seconds: number } | null = null;
   private neverReplyAfterSave = false;
   private readonly truncated: boolean;
 
-
   constructor(options: Options = {}) {
     this.repo = options.repo ?? DEFAULT_REPO;
     this.token = options.token ?? FIXTURE_TOKEN;
-    this.files = new Map(options.files ?? DEFAULT_NOTES);
+    this.files = new Map(options.files ?? DEFAULT_FILES);
     this.truncated = options.truncated ?? false;
   }
 
@@ -168,7 +166,6 @@ export class StandInGitHub {
   delayNextTree(milliseconds: number): void {
     this.nextTreeDelay = milliseconds;
   }
-
 
   failNextFileRead(): void {
     this.failNextFileReadValue = true;
@@ -211,7 +208,6 @@ export class StandInGitHub {
     this.rejectNextSaveValue = true;
   }
 
-
   async install(page: Page): Promise<void> {
     await page.addInitScript(({ allowedHeaders }) => {
       const allowed = new Set(allowedHeaders);
@@ -252,7 +248,6 @@ export class StandInGitHub {
     }, { allowedHeaders: [...ALLOWED_CUSTOM_HEADERS] });
     await page.route('https://api.github.com/**', route => this.handle(route));
   }
-
 
   private async handle(route: Route): Promise<void> {
     const request = route.request();
@@ -322,17 +317,6 @@ export class StandInGitHub {
         return;
       }
       await fulfill({ headers: { ETag: etag }, json: { ref: `refs/heads/${branch}`, object: { sha: tree.commitSha, type: 'commit' } } });
-      return;
-    }
-    const commitPrefix = `${prefix}/git/commits/`;
-    if (url.pathname.startsWith(commitPrefix)) {
-      const sha = url.pathname.slice(commitPrefix.length);
-      if (sha !== tree.commitSha) {
-        this.lastFailure = 'Not Found';
-        await fulfill({ status: 404, json: { message: this.lastFailure } });
-        return;
-      }
-      await fulfill({ json: { sha, tree: { sha: tree.root.sha }, parents: (this.commitParents.get(sha) ?? []).map(parent => ({ sha: parent })) } });
       return;
     }
     const contentsPrefix = `${prefix}/contents/`;
@@ -443,7 +427,6 @@ export class StandInGitHub {
         }
         const newSha = sha1('blob', Buffer.from(saved, 'utf8'));
         const commitSha = treeFor(this.files).commitSha;
-        this.commitParents.set(commitSha, [parentSha]);
         await fulfill({ json: { content: { name: path.slice(path.lastIndexOf('/') + 1), path, sha: newSha, size: Buffer.byteLength(saved, 'utf8'), type: 'file' }, commit: { sha: commitSha, parents: [{ sha: parentSha }], message: body.message } } });
         return;
       }

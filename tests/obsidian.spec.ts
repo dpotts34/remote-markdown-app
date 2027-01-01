@@ -20,9 +20,9 @@ async function connected(page: Page) {
   const github = new StandInGitHub({ files });
   await github.install(page);
   await page.goto('/');
-  await page.getByLabel('Notes repository').fill('demo/notes');
+  await page.getByLabel('Notes repo').fill('demo/notes');
   await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await page.getByRole('button', { name: 'Connect to Notes repo' }).click();
   await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
   await page.getByRole('link', { name: 'Journal' }).click();
   await page.getByRole('link', { name: 'Index' }).click();
@@ -94,23 +94,23 @@ test('a restarted note history falls back to its folder after reload and back na
 
 test('folder-qualified lookup searches parent folders and then suffix matches', async ({ page }) => {
   const links = new Map([
-    ['Vault/Day/Index.md', '# Index\\n\\n[[Folder/Target]] · [[Other/Folder/Target]] · [[Deep/Folder/Target]]'],
-    ['Vault/Day/Folder/Target.md', '# Nearest folder target'],
-    ['Vault/Folder/Target.md', '# Parent folder target'],
+    ['Area/Day/Index.md', '# Index\\n\\n[[Folder/Target]] · [[Other/Folder/Target]] · [[Deep/Folder/Target]]'],
+    ['Area/Day/Folder/Target.md', '# Nearest folder target'],
+    ['Area/Folder/Target.md', '# Parent folder target'],
     ['Other/Folder/Target.md', '# Suffix target'],
     ['Other/Deep/Folder/Target.md', '# Deep suffix target'],
   ]);
   const github = new StandInGitHub({ files: links });
   await github.install(page);
   await page.goto('/');
-  await page.getByLabel('Notes repository').fill('demo/notes');
+  await page.getByLabel('Notes repo').fill('demo/notes');
   await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await page.getByRole('button', { name: 'Connect to Notes repo' }).click();
   await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
-  await page.getByRole('link', { name: 'Vault' }).click();
+  await page.getByRole('link', { name: 'Area' }).click();
   await page.getByRole('link', { name: 'Day' }).click();
   await page.getByRole('link', { name: 'Index' }).click();
-  await expect(page.getByRole('link', { name: 'Folder/Target', exact: true })).toHaveAttribute('href', '#/note/Vault%2FDay%2FFolder%2FTarget.md');
+  await expect(page.getByRole('link', { name: 'Folder/Target', exact: true })).toHaveAttribute('href', '#/note/Area%2FDay%2FFolder%2FTarget.md');
   await expect(page.getByRole('link', { name: 'Other/Folder/Target', exact: true })).toHaveAttribute('href', '#/note/Other%2FFolder%2FTarget.md');
   await expect(page.getByRole('link', { name: 'Deep/Folder/Target', exact: true })).toHaveAttribute('href', '#/note/Other%2FDeep%2FFolder%2FTarget.md');
 });
@@ -134,9 +134,9 @@ test('heading links support browser-reserved names and duplicate headings', asyn
   const github = new StandInGitHub({ files: new Map([['Journal/Headings.md', '# Links\n\n## Links\n\n## Links\n\n[Plans](#links) · [self](#links) · [[#Links|wikijump]]']]) });
   await github.install(page);
   await page.goto('/');
-  await page.getByLabel('Notes repository').fill('demo/notes');
+  await page.getByLabel('Notes repo').fill('demo/notes');
   await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await page.getByRole('button', { name: 'Connect to Notes repo' }).click();
   await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
   await page.evaluate(() => { location.hash = `#/note/${encodeURIComponent('Journal/Headings.md')}`; });
   const headings = page.locator('.markdown-body h1, .markdown-body h2');
@@ -172,9 +172,9 @@ test('light and dark phone screenshots show every note format', async ({ page })
   const github = new StandInGitHub({ files: new Map<string, string | Uint8Array>([['Formats.md', note], ['sample.pdf', new Uint8Array([1, 2, 3])]]) });
   await github.install(page);
   await page.goto('/');
-  await page.getByLabel('Notes repository').fill('demo/notes');
+  await page.getByLabel('Notes repo').fill('demo/notes');
   await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await page.getByRole('button', { name: 'Connect to Notes repo' }).click();
   await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
   await page.evaluate(() => { location.hash = '#/note/Formats.md'; });
   await expect(page.locator('.markdown-body')).toContainText('A sample PDF');
@@ -188,9 +188,9 @@ test('task checkboxes survive block-id removal', async ({ page }) => {
   const github = new StandInGitHub({ files: new Map([['Tasks.md', '- [ ] with id ^abc1']]) });
   await github.install(page);
   await page.goto('/');
-  await page.getByLabel('Notes repository').fill('demo/notes');
+  await page.getByLabel('Notes repo').fill('demo/notes');
   await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await page.getByRole('button', { name: 'Connect to Notes repo' }).click();
   await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
   await page.evaluate(() => { location.hash = '#/note/Tasks.md'; });
   await expect(page.locator('.markdown-body input[type="checkbox"]')).toHaveCount(1);
@@ -201,9 +201,9 @@ test('line breaks stay visible and plain filenames are not guessed into web link
   const github = new StandInGitHub({ files: new Map([['Reading.md', '# Read\n\nLine one\nLine two\n\nREADME.md and example.com, but https://example.org is a link.']]) });
   await github.install(page);
   await page.goto('/');
-  await page.getByLabel('Notes repository').fill('demo/notes');
+  await page.getByLabel('Notes repo').fill('demo/notes');
   await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await page.getByRole('button', { name: 'Connect to Notes repo' }).click();
   await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
   await page.evaluate(() => { location.hash = '#/note/Reading.md'; });
   await expect(page.locator('.markdown-body')).toBeVisible();
@@ -216,9 +216,9 @@ test('a callout without a title keeps its first line as content', async ({ page 
   const github = new StandInGitHub({ files: new Map([['Journal/Untitled.md', '> [!note]\n> First line.\n> Second line.']]) });
   await github.install(page);
   await page.goto('/');
-  await page.getByLabel('Notes repository').fill('demo/notes');
+  await page.getByLabel('Notes repo').fill('demo/notes');
   await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await page.getByRole('button', { name: 'Connect to Notes repo' }).click();
   await page.getByRole('link', { name: 'Journal' }).click();
   await page.getByRole('link', { name: 'Untitled' }).click();
   await expect(page.locator('.markdown-callout-content')).toContainText('First line.');

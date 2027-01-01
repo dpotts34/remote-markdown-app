@@ -16,11 +16,14 @@ _Avoid_: Document, page, capture
 A non-Markdown file that a **Note** displays or links to, such as an image or PDF.
 _Avoid_: Asset, media
 
+**Text file**:
+Any other file the app shows and edits as plain text, such as JSON or YAML. Screens call it a "file", never a "note".
+
 **Basic edit**:
-A change to one **Note**'s text, a ticked or unticked checkbox, or the creation of a new **Note**. Renaming, moving and deleting are not basic edits.
+A change to one **Note**'s or **Text file**'s text, a ticked or unticked checkbox, or the creation of a new **Note**. Renaming, moving and deleting are not basic edits.
 
 **Draft**:
-The text of a **Basic edit** that has not been saved to the **Notes repo** yet. It is the only note text kept on the phone.
+The text of a **Basic edit** that has not been saved to the **Notes repo** yet. A **Draft**, with the versions needed to combine it, is the only note text kept on the phone.
 _Avoid_: Offline note, local copy
 
 **Conflict**:

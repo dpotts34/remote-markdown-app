@@ -13,10 +13,7 @@ export const diagramEnricher: MarkdownEnricher = {
       return token.meta?.richHtml ?? `<pre class="diagram-error"><code>${escapeHtml(token.content)}</code></pre>\n`;
     };
   },
-  hasRelevantTokens(tokens) {
-    return allTokens(tokens).some(isMermaidFence);
-  },
-  async enrich(tokens, _markdown) {
+  async enrich(tokens) {
     const diagrams = allTokens(tokens).filter(isMermaidFence);
     if (!diagrams.length) return;
     // Pele stays out of notes without Mermaid; lazy entry loads only the detected diagram type.
@@ -37,7 +34,6 @@ export const diagramEnricher: MarkdownEnricher = {
 function isMermaidFence(token: Token): boolean {
   return token.type === 'fence' && token.info.trim().toLowerCase().split(/[ \t]+/, 1)[0] === 'mermaid';
 }
-
 
 function inlineStyleFreeSvg(svg: string): string {
   const variables: Record<string, string> = {

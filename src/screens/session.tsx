@@ -7,15 +7,14 @@ import { SetupScreen } from './setup';
 
 interface Props {
   initialRepo: string;
-  initialToken: string;
   onConnected(settings: SavedSettings, files: LoadedFileList | null): void;
   tokenOnly?: boolean;
   onCancel?(): void;
 }
 
-export function SessionScreen({ initialRepo, initialToken, onConnected, tokenOnly = false, onCancel }: Props) {
+export function SessionScreen({ initialRepo, onConnected, tokenOnly = false, onCancel }: Props) {
   const [repo, setRepo] = useState(initialRepo);
-  const [token, setToken] = useState(initialToken);
+  const [token, setToken] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine);
@@ -41,13 +40,13 @@ export function SessionScreen({ initialRepo, initialToken, onConnected, tokenOnl
     }
     setBusy(true);
     try {
-      const [owner, name] = tokenOnly ? parseRepo(initialRepo)! : parsed!;
-      const info = await getRepository(owner, name, token.trim());
-      const result = tokenOnly ? null : await loadFileList(owner, name, info.default_branch, token.trim());
+      const target = tokenOnly ? initialRepo : parsed!.join('/');
+      const info = await getRepository(target, token.trim());
+      const result = tokenOnly ? null : await loadFileList(target, info.default_branch, token.trim());
       const current = readSettings();
       const settings: SavedSettings = tokenOnly && current
         ? { ...current, token: token.trim(), branch: info.default_branch }
-        : { repo: `${owner}/${name}`, token: token.trim(), branch: info.default_branch, showHidden: current?.showHidden ?? false };
+        : { repo: target, token: token.trim(), branch: info.default_branch, showHidden: current?.showHidden ?? false };
       saveSettings(settings);
       onConnected(settings, result);
     } catch (error) {
@@ -57,5 +56,5 @@ export function SessionScreen({ initialRepo, initialToken, onConnected, tokenOnl
     }
   }
 
-  return <SetupScreen repo={repo} token={token} error={error} busy={busy} offline={offline} onRepo={setRepo} onToken={setToken} onSubmit={() => void connect()} onRetry={() => void connect()} tokenOnly={tokenOnly} onCancel={onCancel} />;
+  return <SetupScreen repo={repo} token={token} error={error} busy={busy} offline={offline} onRepo={setRepo} onToken={setToken} onSubmit={() => void connect()} tokenOnly={tokenOnly} onCancel={onCancel} />;
 }

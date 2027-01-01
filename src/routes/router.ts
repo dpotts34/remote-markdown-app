@@ -1,4 +1,6 @@
 import { goBack, replaceHistoryState } from './scroll';
+import { isImage, isPdf } from '../files/file-kind';
+import { INITIAL_VISIBLE_ROWS, VISIBLE_ROWS_KEY } from './list-depth';
 
 export type Route = { screen: 'setup' } | { screen: 'folder'; path: string } | { screen: 'note'; path: string; heading?: string } | { screen: 'pdf'; path: string; page?: number } | { screen: 'image'; path: string } | { screen: 'search'; query: string; folder: string } | { screen: 'create'; folder: string; title?: string };
 
@@ -48,27 +50,43 @@ export function routeTo(screen: 'folder' | 'note' | 'pdf' | 'image' | 'search', 
     }
     if (current.screen === 'search') {
       // One call per keystroke: Safari throws after 100 history updates in 30 seconds.
-      history.replaceState({ ...state, remoteMarkdownVisibleRows: 100 }, '', next);
+      history.replaceState({ ...state, [VISIBLE_ROWS_KEY]: INITIAL_VISIBLE_ROWS }, '', next);
       return;
     }
     location.hash = next;
     replaceHistoryState({
       remoteMarkdownSearchOrigin: current.screen === 'folder' ? current.path : '',
-      remoteMarkdownVisibleRows: 100,
+      [VISIBLE_ROWS_KEY]: INITIAL_VISIBLE_ROWS,
     });
     return;
   }
   if (location.hash === next) return;
   location.hash = next;
-  if (screen === 'folder') replaceHistoryState({ remoteMarkdownVisibleRows: 100 });
+  if (screen === 'folder') replaceHistoryState({ [VISIBLE_ROWS_KEY]: INITIAL_VISIBLE_ROWS });
+}
+
+export function hrefForFolder(path: string): string {
+  return `#/folder/${encodeURIComponent(path)}`;
+}
+
+/** The fragment is a heading or block in a note, or `page=3` in a PDF. */
+export function hrefForFile(path: string, fragment = ''): string {
+  const target = encodeURIComponent(path);
+  if (isPdf(path)) return `#/pdf/${target}${/^page=\d+$/i.test(fragment) ? `?${fragment}` : ''}`;
+  if (isImage(path)) return `#/image/${target}`;
+  return `#/note/${target}${fragment ? `#${encodeURIComponent(fragment)}` : ''}`;
+}
+
+export function hrefForCreate(folder: string, title?: string): string {
+  const query = title === undefined ? '' : `?title=${encodeURIComponent(title)}`;
+  return `#/create/${encodeURIComponent(folder)}${query}`;
 }
 
 export function routeToCreate(folder: string, title?: string): void {
-  const query = title === undefined ? '' : `?title=${encodeURIComponent(title)}`;
-  location.hash = `#/create/${encodeURIComponent(folder)}${query}`;
+  location.hash = hrefForCreate(folder, title);
 }
 
 export function routeToSavedNote(path: string): void {
-  history.replaceState(history.state, '', `#/note/${encodeURIComponent(path)}`);
+  history.replaceState(history.state, '', hrefForFile(path));
   dispatchEvent(new HashChangeEvent('hashchange'));
 }

@@ -1,6 +1,6 @@
 import { getFile } from '../github/api';
 import { combineLines } from './merge';
-import { readDraft, restoreLineEndings, writeDraft } from './drafts';
+import { hasKnownBase, readDraft, restoreLineEndings, startingFrom, writeDraft } from './drafts';
 import { failedSave, performSave, runExclusiveSave, type SaveResult, type UpdateFileSha } from './save';
 
 const MAX_ATTEMPTS = 4;
@@ -16,13 +16,12 @@ export interface ResolveSaveResult {
  */
 export function saveResolvingConflicts(repo: string, path: string, token: string, updateFileSha: UpdateFileSha): Promise<ResolveSaveResult> {
   return runExclusiveSave(repo, path, async () => {
-    const [owner, name] = repo.split('/');
     let combined = false;
     let draft = readDraft(repo, path);
     if (!draft) return { result: { type: 'unchanged' }, combined };
     if (draft.conflict) {
       const { currentText, currentSha } = draft.conflict;
-      draft = { ...draft, baseText: currentText, baseSha: currentSha, sha: currentSha, conflict: undefined, lastSentHash: undefined };
+      draft = { ...draft, ...startingFrom({ text: currentText, sha: currentSha }), conflict: undefined };
       writeDraft(draft);
     }
     for (let attempt = 1; ; attempt++) {
@@ -30,13 +29,13 @@ export function saveResolvingConflicts(repo: string, path: string, token: string
       if (result.type !== 'outdated' || attempt === MAX_ATTEMPTS) return { result, combined };
       let current: { text: string; sha: string };
       try {
-        current = await getFile(owner, name, path, token);
+        current = await getFile(repo, path, token);
       } catch (error) {
         return { result: failedSave(error), combined };
       }
       const latest = readDraft(repo, path);
       if (!latest) return { result: { type: 'unchanged' }, combined };
-      const baseKnown = latest.baseSha !== null && latest.baseSha === latest.sha;
+      const baseKnown = hasKnownBase(latest);
       const draftText = baseKnown ? restoreLineEndings(latest.baseText, latest.text) : latest.text;
       const merged = baseKnown ? combineLines(latest.baseText, draftText, current.text) : null;
       if (!merged || merged.conflicts.length) {
@@ -45,7 +44,7 @@ export function saveResolvingConflicts(repo: string, path: string, token: string
         return { result, combined };
       }
       combined = true;
-      draft = { ...latest, text: merged.text, baseText: current.text, baseSha: current.sha, sha: current.sha, lastSentHash: undefined };
+      draft = { ...latest, text: merged.text, ...startingFrom(current) };
       writeDraft(draft);
     }
   });

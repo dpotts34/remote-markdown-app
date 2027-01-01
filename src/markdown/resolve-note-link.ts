@@ -1,28 +1,30 @@
-import type { NoteFile } from '../files/file-list';
+import { isNote } from '../files/file-kind';
+import { folderOf } from '../files/paths';
+import type { RepoEntry } from '../files/file-list';
 
 export interface ResolvedNoteLink {
   path: string;
   heading?: string;
 }
 
-const indexCache = new WeakMap<NoteFile[], Map<boolean, NoteIndex>>();
+const indexCache = new WeakMap<RepoEntry[], Map<boolean, NoteIndex>>();
 
 interface NoteIndex {
-  byPath: Map<string, NoteFile>;
-  byName: Map<string, NoteFile[]>;
-  bySuffix: Map<string, NoteFile[]>;
+  byPath: Map<string, RepoEntry>;
+  byName: Map<string, RepoEntry[]>;
+  bySuffix: Map<string, RepoEntry[]>;
   foldersByPath: Map<string, string>;
 }
 
-export function resolveNoteLink(target: string, files: NoteFile[], currentPath: string): ResolvedNoteLink | null {
+export function resolveNoteLink(target: string, files: RepoEntry[], currentPath: string): ResolvedNoteLink | null {
   return resolveFile(target, files, currentPath, true);
 }
 
-export function resolveAttachmentLink(target: string, files: NoteFile[], currentPath: string): ResolvedNoteLink | null {
+export function resolveAttachmentLink(target: string, files: RepoEntry[], currentPath: string): ResolvedNoteLink | null {
   return resolveFile(target, files, currentPath, false);
 }
 
-function resolveFile(target: string, files: NoteFile[], currentPath: string, notesOnly: boolean): ResolvedNoteLink | null {
+function resolveFile(target: string, files: RepoEntry[], currentPath: string, notesOnly: boolean): ResolvedNoteLink | null {
   const [rawPath, ...headingParts] = target.split('#');
   const heading = headingParts.length ? headingParts.join('#') : undefined;
   const query = rawPath.trim();
@@ -59,7 +61,7 @@ function resolveFile(target: string, files: NoteFile[], currentPath: string, not
 }
 
 /** The path a missing note should be created at, near the note that links to it. */
-export function suggestNotePath(target: string, files: NoteFile[], currentPath: string): string {
+export function suggestNotePath(target: string, files: RepoEntry[], currentPath: string): string {
   const query = target.split('#', 1)[0].trim();
   if (!query) return currentPath;
   const requestedPath = cleanPath(query);
@@ -83,7 +85,7 @@ function cleanPath(query: string): string {
   return path.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^\.\//, '');
 }
 
-function indexFor(files: NoteFile[], notesOnly: boolean): NoteIndex {
+function indexFor(files: RepoEntry[], notesOnly: boolean): NoteIndex {
   let kinds = indexCache.get(files);
   if (!kinds) {
     kinds = new Map();
@@ -94,7 +96,7 @@ function indexFor(files: NoteFile[], notesOnly: boolean): NoteIndex {
   const index: NoteIndex = { byPath: new Map(), byName: new Map(), bySuffix: new Map(), foldersByPath: new Map() };
   for (const file of files) {
     if (file.type === 'tree') index.foldersByPath.set(file.path.toLocaleLowerCase(), file.path);
-    if (file.type !== 'blob' || (notesOnly && !file.path.toLowerCase().endsWith('.md'))) continue;
+    if (file.type !== 'blob' || (notesOnly && !isNote(file.path))) continue;
     const lowerPath = file.path.toLocaleLowerCase();
     index.byPath.set(lowerPath, file);
     const name = file.path.slice(file.path.lastIndexOf('/') + 1).replace(notesOnly ? /\.md$/i : /$^/, '').toLocaleLowerCase();
@@ -106,15 +108,10 @@ function indexFor(files: NoteFile[], notesOnly: boolean): NoteIndex {
   return index;
 }
 
-function append(map: Map<string, NoteFile[]>, key: string, file: NoteFile): void {
+function append(map: Map<string, RepoEntry[]>, key: string, file: RepoEntry): void {
   const matches = map.get(key);
   if (matches) matches.push(file);
   else map.set(key, [file]);
-}
-
-function folderOf(path: string): string {
-  const slash = path.lastIndexOf('/');
-  return slash < 0 ? '' : path.slice(0, slash);
 }
 
 function normalizePath(path: string): string {
@@ -137,8 +134,4 @@ function comparePaths(left: string, right: string, currentFolder: string[]): num
   };
   const a = score(left), b = score(right);
   return Number(b.sameFolder) - Number(a.sameFolder) || b.shared - a.shared || a.length - b.length || left.localeCompare(right);
-}
-
-export function noteRoute(path: string, heading?: string): string {
-  return `#/note/${encodeURIComponent(path)}${heading ? `#${encodeURIComponent(heading)}` : ''}`;
 }

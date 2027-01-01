@@ -12,10 +12,7 @@ export const mathEnricher: MarkdownEnricher = {
     markdown.renderer.rules.math_inline = (tokens, index) => tokens[index]!.meta?.richHtml ?? escapeHtml(`$${tokens[index]!.content}$`);
     markdown.renderer.rules.math_block = (tokens, index) => tokens[index]!.meta?.richHtml ?? escapeHtml(`$$${tokens[index]!.content}$$`);
   },
-  hasRelevantTokens(tokens) {
-    return allTokens(tokens).some(token => token.type === 'math_inline' || token.type === 'math_block');
-  },
-  async enrich(tokens, _markdown) {
+  async enrich(tokens) {
     const formulas = allTokens(tokens).filter(token => token.type === 'math_inline' || token.type === 'math_block');
     if (!formulas.length) return;
     // Temml is loaded only for formulas; its MathML output avoids KaTeX's inline styles in WebKit.

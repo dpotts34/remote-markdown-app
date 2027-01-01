@@ -1,24 +1,17 @@
+import { connect } from './support/app';
 import { expect, test, type Page } from '@playwright/test';
-import { DEFAULT_NOTES, DEFAULT_REPO, FIXTURE_TOKEN, StandInGitHub } from './support/stand-in-github';
+import { DEFAULT_FILES, StandInGitHub } from './support/stand-in-github';
 
-async function enterRepo(page: Page, github: StandInGitHub) {
-  await github.install(page);
-  await page.goto('/');
-  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
-  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
-  await page.getByRole('button', { name: 'Connect repository' }).click();
-  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
-}
 test('loads the tree by the commit captured from the branch reference', async ({ page }) => {
   const github = new StandInGitHub();
-  await enterRepo(page, github);
+  await connect(page, github);
   const treeRequests = github.requests.filter(request => request.path.includes('/git/trees/'));
   expect(treeRequests.length).toBeGreaterThan(0);
   expect(treeRequests.every(request => request.path.endsWith(`/${github.headCommitSha()}`))).toBeTruthy();
 });
 test('encodes each branch path segment separately', async ({ page }) => {
   const github = new StandInGitHub();
-  await enterRepo(page, github);
+  await connect(page, github);
   await page.evaluate(() => {
     const key = 'remote-markdown-settings';
     const settings = JSON.parse(localStorage.getItem(key)!);
@@ -38,10 +31,10 @@ async function openNote(page: Page) {
 
 test('checks branch changes conditionally and shows them without replacing the current note', async ({ page }) => {
   const github = new StandInGitHub();
-  await enterRepo(page, github);
+  await connect(page, github);
   await expect.poll(() => github.requests.some(request => request.path.endsWith('/git/ref/heads/main') && request.headers['if-none-match'])).toBeTruthy();
   await expect.poll(() => github.requests.some(request => request.path.endsWith('/git/ref/heads/main') && request.status === 304)).toBeTruthy();
-  await expect(page.getByRole('status', { name: 'Changes available' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Changes available' })).toHaveCount(0);
 
   await openNote(page);
   github.changeFromElsewhere('Folder/Read me.md', '# Changed elsewhere');
@@ -55,7 +48,7 @@ test('checks branch changes conditionally and shows them without replacing the c
 
 test('the folder change notice refreshes before the note is opened', async ({ page }) => {
   const github = new StandInGitHub();
-  await enterRepo(page, github);
+  await connect(page, github);
   github.changeFromElsewhere('Folder/Read me.md', '# Folder refresh result');
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.getByRole('button', { name: 'Changes available' })).toBeVisible();
@@ -69,7 +62,7 @@ test('the folder change notice refreshes before the note is opened', async ({ pa
 test('checks again when visible and on the minute, but stays quiet while hidden', async ({ page }) => {
   await page.clock.install();
   const github = new StandInGitHub();
-  await enterRepo(page, github);
+  await connect(page, github);
   await expect.poll(() => github.requests.some(request => request.path.endsWith('/git/ref/heads/main'))).toBeTruthy();
   await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' }));
   github.changeFromElsewhere('Folder/Read me.md', '# Visible update');
@@ -93,7 +86,7 @@ test('refreshing an unchanged note does not say the draft changed', async ({ pag
   const github = new StandInGitHub();
   let blobReplies = 0;
   page.on('response', response => { if (response.url().includes('/git/blobs/')) blobReplies += 1; });
-  await enterRepo(page, github);
+  await connect(page, github);
   await openNote(page);
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByLabel('Note text').fill('# Unchanged draft');
@@ -106,7 +99,7 @@ test('refreshing an unchanged note does not say the draft changed', async ({ pag
 
 test('refreshing an unchanged note does not download the note again', async ({ page }) => {
   const github = new StandInGitHub();
-  await enterRepo(page, github);
+  await connect(page, github);
   await openNote(page);
   const blobCount = github.requests.filter(request => request.path.includes('/git/blobs/')).length;
   github.delayNextBlob(200);
@@ -118,7 +111,7 @@ test('refreshing an unchanged note does not download the note again', async ({ p
 
 test('refresh updates the file list while keeping a note draft untouched', async ({ page }) => {
   const github = new StandInGitHub();
-  await enterRepo(page, github);
+  await connect(page, github);
   await openNote(page);
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByLabel('Note text').fill('# My phone draft');
@@ -135,7 +128,7 @@ test('refresh updates the file list while keeping a note draft untouched', async
 
 test('pulling down at the top refreshes the open note', async ({ page }) => {
   const github = new StandInGitHub();
-  await enterRepo(page, github);
+  await connect(page, github);
   await openNote(page);
   github.changeFromElsewhere('Folder/Read me.md', '# Refreshed by gesture');
   await page.evaluate(() => {
@@ -163,7 +156,7 @@ test('pulling down at the top refreshes the open note', async ({ page }) => {
 
 test('a save during refresh keeps the newly saved file SHA', async ({ page }) => {
   const github = new StandInGitHub();
-  await enterRepo(page, github);
+  await connect(page, github);
   await openNote(page);
   github.delayNextTree(2000);
   const treeCount = () => github.requests.filter(request => request.path.includes('/git/trees/')).length;
@@ -186,7 +179,7 @@ test('a save during refresh keeps the newly saved file SHA', async ({ page }) =>
 
 test('a successful save advances the known commit without showing the change indicator', async ({ page }) => {
   const github = new StandInGitHub();
-  await enterRepo(page, github);
+  await connect(page, github);
   await openNote(page);
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByLabel('Note text').fill('# My saved text');
@@ -198,7 +191,7 @@ test('a successful save advances the known commit without showing the change ind
 
 test('a failed refresh keeps the current note on screen and can be retried', async ({ page }) => {
   const github = new StandInGitHub();
-  await enterRepo(page, github);
+  await connect(page, github);
   await openNote(page);
   github.changeFromElsewhere('Folder/Read me.md', '# New GitHub text');
   github.goOffline();
@@ -212,7 +205,7 @@ test('a failed refresh keeps the current note on screen and can be retried', asy
 
 test('refresh leaves a conflict choice screen and its draft untouched', async ({ page }) => {
   const github = new StandInGitHub();
-  await enterRepo(page, github);
+  await connect(page, github);
   await openNote(page);
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByLabel('Note text').fill('# Keep this draft');
@@ -234,7 +227,7 @@ test('refresh leaves a conflict choice screen and its draft untouched', async ({
 
 test('a failed refresh keeps a note draft safe and names the shared read failure', async ({ page }) => {
   const github = new StandInGitHub();
-  await enterRepo(page, github);
+  await connect(page, github);
   await openNote(page);
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByLabel('Note text').fill('# Phone draft');
@@ -248,7 +241,7 @@ test('a failed refresh keeps a note draft safe and names the shared read failure
 
 test('a failed note read during refresh keeps content and does not claim the note is gone', async ({ page }) => {
   const github = new StandInGitHub();
-  await enterRepo(page, github);
+  await connect(page, github);
   await openNote(page);
   github.changeFromElsewhere('Folder/Read me.md', '# New remote version');
   github.failNextBlobRead(500);
@@ -260,10 +253,10 @@ test('a failed note read during refresh keeps content and does not claim the not
 });
 
 test('a moved note can be opened at its new path and the old route stays readable', async ({ page }) => {
-  const files = new Map(DEFAULT_NOTES);
+  const files = new Map(DEFAULT_FILES);
   const text = files.get('Folder/Read me.md')!;
   const github = new StandInGitHub({ files });
-  await enterRepo(page, github);
+  await connect(page, github);
   await openNote(page);
   github.files.delete('Folder/Read me.md');
   github.files.set('Moved/Read me.md', text);
