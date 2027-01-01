@@ -5,32 +5,78 @@ export interface ResolvedNoteLink {
   heading?: string;
 }
 
+interface NoteIndex {
+  byPath: Map<string, NoteFile>;
+  byName: Map<string, NoteFile[]>;
+  bySuffix: Map<string, NoteFile[]>;
+}
+
+const indices = new WeakMap<NoteFile[], NoteIndex>();
+
 export function resolveNoteLink(target: string, files: NoteFile[], currentPath: string): ResolvedNoteLink | null {
   const [rawPath, ...headingParts] = target.split('#');
   const heading = headingParts.length ? headingParts.join('#') : undefined;
   const query = rawPath.trim();
-  const candidates = files.filter(file => file.type === 'blob' && file.path.toLowerCase().endsWith('.md'));
   if (!query) return heading ? { path: currentPath, heading } : null;
 
   let requestedPath: string;
   try { requestedPath = decodeURIComponent(query); } catch { requestedPath = query; }
-  requestedPath = requestedPath.replace(/\\/g, '/').replace(/^\.\//, '');
-  const hasExtension = /\.md$/i.test(requestedPath);
-  const normalized = hasExtension ? requestedPath : `${requestedPath}.md`;
-  const direct = candidates.find(file => file.path.toLocaleLowerCase() === normalized.toLocaleLowerCase());
-  if (direct) return { path: direct.path, heading };
-  if (requestedPath.includes('/')) {
-    const relative = normalizePath(`${currentPath.slice(0, currentPath.lastIndexOf('/') + 1)}${normalized}`).toLocaleLowerCase();
-    const byRelative = candidates.find(file => file.path.toLocaleLowerCase() === relative);
-    return byRelative ? { path: byRelative.path, heading } : null;
+  requestedPath = requestedPath.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^\.\//, '');
+  const normalized = /\.md$/i.test(requestedPath) ? requestedPath : `${requestedPath}.md`;
+  const index = indexFor(files);
+
+  if (query.startsWith('./') || query.startsWith('../')) {
+    const resolvedPath = normalizePath(`${folderOf(currentPath)}/${normalized}`).toLocaleLowerCase();
+    const direct = index.byPath.get(resolvedPath);
+    return direct ? { path: direct.path, heading } : null;
   }
 
-  const wantedName = requestedPath.replace(/\.md$/i, '').toLocaleLowerCase();
-  const byName = candidates.filter(file => file.path.slice(file.path.lastIndexOf('/') + 1).replace(/\.md$/i, '').toLocaleLowerCase() === wantedName);
-  if (!byName.length) return null;
-  const currentFolder = currentPath.split('/').slice(0, -1);
-  byName.sort((left, right) => comparePaths(left.path, right.path, currentFolder));
-  return { path: byName[0].path, heading };
+  if (requestedPath.includes('/')) {
+    const folders = folderOf(currentPath).split('/').filter(Boolean);
+    for (let length = folders.length; length >= 0; length--) {
+      const candidate = normalizePath(`${folders.slice(0, length).join('/')}/${normalized}`).toLocaleLowerCase();
+      const direct = index.byPath.get(candidate);
+      if (direct) return { path: direct.path, heading };
+    }
+    const matches = index.bySuffix.get(normalized.toLocaleLowerCase());
+    if (!matches?.length) return null;
+    const nearest = [...matches].sort((left, right) => comparePaths(left.path, right.path, folders))[0];
+    return { path: nearest.path, heading };
+  }
+
+  const name = normalized.slice(normalized.lastIndexOf('/') + 1).replace(/\.md$/i, '').toLocaleLowerCase();
+  const matches = index.byName.get(name);
+  if (!matches?.length) return null;
+  const nearest = [...matches].sort((left, right) => comparePaths(left.path, right.path, folderOf(currentPath).split('/').filter(Boolean)))[0];
+  return { path: nearest.path, heading };
+}
+
+function indexFor(files: NoteFile[]): NoteIndex {
+  const saved = indices.get(files);
+  if (saved) return saved;
+  const index: NoteIndex = { byPath: new Map(), byName: new Map(), bySuffix: new Map() };
+  for (const file of files) {
+    if (file.type !== 'blob' || !file.path.toLowerCase().endsWith('.md')) continue;
+    const lowerPath = file.path.toLocaleLowerCase();
+    index.byPath.set(lowerPath, file);
+    const name = file.path.slice(file.path.lastIndexOf('/') + 1).replace(/\.md$/i, '').toLocaleLowerCase();
+    append(index.byName, name, file);
+    const parts = lowerPath.split('/');
+    for (let start = 0; start < parts.length; start++) append(index.bySuffix, parts.slice(start).join('/'), file);
+  }
+  indices.set(files, index);
+  return index;
+}
+
+function append(map: Map<string, NoteFile[]>, key: string, file: NoteFile): void {
+  const matches = map.get(key);
+  if (matches) matches.push(file);
+  else map.set(key, [file]);
+}
+
+function folderOf(path: string): string {
+  const slash = path.lastIndexOf('/');
+  return slash < 0 ? '' : path.slice(0, slash);
 }
 
 function normalizePath(path: string): string {
@@ -49,7 +95,7 @@ function comparePaths(left: string, right: string, currentFolder: string[]): num
     const folder = parts.slice(0, -1);
     let shared = 0;
     while (shared < folder.length && shared < currentFolder.length && folder[shared].toLocaleLowerCase() === currentFolder[shared].toLocaleLowerCase()) shared++;
-    return { sameFolder: shared === folder.length && shared === currentFolder.length, shared, length: parts.length };
+    return { sameFolder: folder.length === currentFolder.length && shared === currentFolder.length, shared, length: parts.length };
   };
   const a = score(left), b = score(right);
   return Number(b.sameFolder) - Number(a.sameFolder) || b.shared - a.shared || a.length - b.length || left.localeCompare(right);
