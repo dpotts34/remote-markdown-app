@@ -31,7 +31,7 @@ export function SetupScreen(props: Props) {
       <button type="submit" disabled={props.busy}>{props.busy ? 'Connecting…' : 'Connect repository'}</button>
     </form>
     {props.offline && <button type="button" class="retry-button" onClick={props.onRetry}>Try again</button>}
-    <p class="small-note">The app reads notes. Saving changes isn't available yet.</p>
+    <p class="small-note">Edit and save notes directly to GitHub. Unsaved drafts are kept in this browser until saved or discarded.</p>
     {!isHomeScreenApp() && <p class="home-hint">On iPhone, tap Share, then Add to Home Screen. Add the app before signing in; Home Screen apps don’t share Safari’s saved sign-in.</p>}
   </main>;
 }

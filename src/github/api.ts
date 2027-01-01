@@ -25,13 +25,16 @@ export class GitHubError extends Error {
   }
 }
 
-async function github<T>(path: string, token: string): Promise<T> {
+async function github<T>(path: string, token: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch(`https://api.github.com${path}`, {
+    method,
     headers: {
       Accept: 'application/vnd.github+json',
       Authorization: `Bearer ${token}`,
       'X-GitHub-Api-Version': '2022-11-28',
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
     },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     cache: 'no-store',
     credentials: 'omit',
     referrerPolicy: 'no-referrer',
@@ -61,11 +64,15 @@ export async function getTree(owner: string, repo: string, branch: string, token
   return github<RepoTree>(`${repoPath(owner, repo)}/git/trees/${encodeURIComponent(branch)}?recursive=1`, token);
 }
 
+function decodeBase64Bytes(content: string): Uint8Array {
+  const binary = atob(content.replaceAll(String.fromCharCode(10), '').replaceAll(String.fromCharCode(13), ''));
+  return Uint8Array.from(binary, character => character.charCodeAt(0));
+}
+
 async function getBlobBytes(owner: string, repo: string, sha: string, token: string): Promise<Uint8Array> {
   const blob = await github<{ encoding: string; content: string }>(`${repoPath(owner, repo)}/git/blobs/${encodeURIComponent(sha)}`, token);
   if (blob.encoding !== 'base64') throw new Error('GitHub returned an unsupported file format.');
-  const binary = atob(blob.content.replace(/\n/g, ''));
-  return Uint8Array.from(binary, character => character.charCodeAt(0));
+  return decodeBase64Bytes(blob.content);
 }
 
 export async function getBlob(owner: string, repo: string, sha: string, token: string): Promise<string> {
@@ -77,4 +84,37 @@ export async function getBlob(owner: string, repo: string, sha: string, token: s
 export async function getAttachment(owner: string, repo: string, sha: string, token: string, mediaType: string): Promise<Blob> {
   const bytes = await getBlobBytes(owner, repo, sha, token);
   return new Blob([new Uint8Array(bytes).buffer], { type: mediaType });
+}
+
+export interface SavedContent {
+  content: { path: string; sha: string };
+}
+
+function encodeBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let start = 0; start < bytes.length; start += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function contentPath(owner: string, repo: string, path: string): string {
+  return `${repoPath(owner, repo)}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
+}
+
+export async function getFile(owner: string, repo: string, path: string, token: string): Promise<{ text: string; sha: string }> {
+  const file = await github<{ content: string; encoding: string; sha: string }>(contentPath(owner, repo, path), token);
+  if (file.encoding !== 'base64') throw new Error('GitHub returned an unsupported file format.');
+  const text = decodeTextContent(decodeBase64Bytes(file.content));
+  if (text === null) throw new NotTextError();
+  return { text, sha: file.sha };
+}
+
+export async function putFile(owner: string, repo: string, path: string, token: string, sha: string, text: string): Promise<SavedContent> {
+  return github<SavedContent>(contentPath(owner, repo, path), token, 'PUT', {
+    message: `Update ${path.slice(path.lastIndexOf('/') + 1)}`,
+    content: encodeBase64(text),
+    sha,
+  });
 }

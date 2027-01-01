@@ -17,14 +17,14 @@ interface RouteProps {
 }
 
 function RouteScreen({ settings, route, onSettings, onQueryChange }: RouteProps) {
-  const { files, truncated } = useRepositoryFileList();
+  const { files, truncated, updateSha } = useRepositoryFileList();
   return <>
     {truncated && <p role="alert" class="error incomplete-warning">GitHub returned an incomplete file list. Some notes or folders may be missing.</p>}
     {route.screen === 'note'
       ? <NoteScreen key={route.path} settings={settings} files={files} path={route.path} heading={route.heading} onBack={() => {
           const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
           goBack(() => routeTo('folder', parent));
-        }} />
+        }} onSaved={updateSha} />
       : route.screen === 'pdf'
         ? <PdfScreen settings={settings} files={files} path={route.path} onBack={() => {
             const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';

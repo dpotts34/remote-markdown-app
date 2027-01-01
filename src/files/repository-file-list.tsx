@@ -7,6 +7,7 @@ interface SharedFileList {
   files: NoteFile[];
   truncated: boolean;
   reload(): void;
+  updateSha(path: string, sha: string): void;
 }
 
 const FileListContext = createContext<SharedFileList | null>(null);
@@ -27,6 +28,10 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
     setAttempt(value => value + 1);
   }
 
+  function updateSha(path: string, sha: string) {
+    setFiles(current => current?.map(file => file.path === path ? { ...file, sha } : file) ?? current);
+  }
+
   useEffect(() => {
     if (initialFiles && attempt === 0) {
       setFiles(initialFiles.files);
@@ -45,13 +50,16 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
   }, [settings.repo, settings.branch, settings.token, initialFiles, attempt]);
 
   if (failed) {
-    return <main class="panel loading-panel">
-      <p role="alert" class="error">Could not load the file list. Check your connection and try again.</p>
-      <button onClick={reload}>Try again</button>
-    </main>;
+    return <>
+      <main class="panel loading-panel">
+        <p role="alert" class="error">Could not load the file list. Saved drafts may still be available.</p>
+        <button onClick={reload}>Try again</button>
+      </main>
+      <FileListContext.Provider value={{ files: [], truncated: false, reload, updateSha }}>{children}</FileListContext.Provider>
+    </>;
   }
   if (!files) return <main class="panel loading-panel"><p>Loading your notes…</p></main>;
-  return <FileListContext.Provider value={{ files, truncated, reload }}>{children}</FileListContext.Provider>;
+  return <FileListContext.Provider value={{ files, truncated, reload, updateSha }}>{children}</FileListContext.Provider>;
 }
 
 export function useRepositoryFileList(): SharedFileList {
