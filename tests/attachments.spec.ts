@@ -110,7 +110,7 @@ test('embedded headings render relative to the embedded note without looping', a
   await expect(page.getByRole('link', { name: 'Embedded' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Root' })).toBeVisible();
   await expect(page.locator('input[type=\"checkbox\"][data-embedded=\"true\"]')).toBeDisabled();
-  await expect(page.locator('input[type=\"checkbox\"][data-source-line]:not([data-embedded])')).toBeDisabled();
+  await expect(page.locator('input[type=\"checkbox\"][data-source-line]:not([data-embedded])')).toBeEnabled();
   expect(github.requests.filter(request => request.path.includes('/git/blobs/'))).toHaveLength(2);
 });
 
