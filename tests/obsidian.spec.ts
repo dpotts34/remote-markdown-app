@@ -166,7 +166,7 @@ test('callouts, properties and Obsidian inline formatting render safely', async 
   await expect(page.locator('mark strong')).toHaveText('bold');
   await expect(page.locator('.obsidian-tag')).toHaveText('#inbox');
   await expect(page.getByText('hidden')).toHaveCount(0);
-  await expect(page.getByRole('checkbox')).toBeDisabled();
+  await expect(page.getByRole('checkbox')).toBeEnabled();
   await expect(page.getByRole('checkbox')).toHaveAttribute('data-source-line', '14');
   await expect(page.locator('.markdown-properties')).toBeVisible();
   await expect(page.locator('.markdown-properties')).toContainText('one');

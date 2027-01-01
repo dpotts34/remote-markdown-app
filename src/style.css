@@ -112,6 +112,9 @@ button:disabled { opacity: .65; cursor: wait; }
 .editor-label { display: block; margin: 0 0 7px; font-size: 1rem; }
 .note-panel textarea { display: block; width: 100%; height: min(56dvh, calc(var(--visible-height, 100dvh) - 250px)); min-height: 150px; max-height: 60dvh; resize: vertical; padding: 13px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); color: var(--text); font: 16px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .note-panel textarea:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.note-panel.has-tick-save-bar { padding-bottom: calc(26px + 68px + env(safe-area-inset-bottom, 0px)); }
+.tick-save-bar { position: fixed; z-index: 20; inset: auto 0 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); background: var(--surface); box-shadow: 0 -8px 24px rgb(30 42 28 / 10%); }
+.tick-save-bar button { display: block; width: min(100%, 720px); margin: 0 auto; }
 .draft-indicator { color: var(--text-soft); background: var(--accent-soft); border-radius: 8px; padding: 9px 12px; }
 .markdown-body h1, .markdown-body h2, .markdown-body h3 { line-height: 1.25; margin: 1.5em 0 .55em; }
 .markdown-body h1:first-child, .markdown-body h2:first-child, .markdown-body h3:first-child { margin-top: 0; }
@@ -130,7 +133,10 @@ button:disabled { opacity: .65; cursor: wait; }
 .markdown-body .diagram-error { white-space: pre-wrap; overflow-wrap: anywhere; }
 .markdown-body table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 .markdown-body th, .markdown-body td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; }
-.markdown-body input[type=checkbox] { width: 18px; height: 18px; vertical-align: middle; accent-color: var(--accent); }
+.markdown-body input[type=checkbox] { width: 20px; height: 20px; margin: 0; vertical-align: middle; accent-color: var(--accent); }
+.markdown-body .task-checkbox-target { display: inline-flex; position: relative; z-index: 1; width: 44px; height: 44px; align-items: flex-start; justify-content: flex-start; margin: 0 -20px 0 0; vertical-align: top; cursor: pointer; }
+.markdown-body .task-checkbox-target input[type=checkbox] { cursor: pointer; }
+.markdown-body .task-list-item a { position: relative; z-index: 2; }
 .markdown-properties { margin: 0 0 1rem; border-bottom: 1px solid var(--border); color: var(--text-muted); }
 .markdown-properties summary { padding: .6rem 0; cursor: pointer; font-size: .82rem; font-weight: 650; }
 .markdown-properties dl { display: grid; grid-template-columns: minmax(0, 1fr) 2fr; gap: .35rem .8rem; margin: 0 0 .8rem; font-size: .82rem; }

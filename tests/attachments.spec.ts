@@ -151,6 +151,24 @@ test('PDF canvases scale for zoom and release distant pages', async ({ page }) =
   await expect.poll(() => canvases.last().evaluate(item => item.clientWidth)).toBeGreaterThan(initial);
 });
 
+test('ticking a task keeps an already loaded image URL without another fetch', async ({ page }) => {
+  const image = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#3a6"/></svg>';
+  const github = new StandInGitHub({ files: new Map<string, string | Uint8Array>([
+    ['Tasks.md', '- [ ] tick me\n\n![[picture.svg|240]]'],
+    ['picture.svg', image],
+  ]) });
+  await openNote(page, github, 'Tasks.md');
+  const imageLocator = page.locator('.markdown-body img');
+  await expect.poll(() => imageLocator.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(320);
+  const originalUrl = await imageLocator.getAttribute('src');
+  const initialBlobRequests = github.requests.filter(request => request.path.includes('/git/blobs/')).length;
+  await page.locator('.markdown-body input[type="checkbox"]').click();
+  await expect(page.locator('.markdown-body input[type="checkbox"]')).toBeChecked();
+  await expect.poll(() => imageLocator.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(320);
+  await expect(imageLocator).toHaveAttribute('src', originalUrl!);
+  expect(github.requests.filter(request => request.path.includes('/git/blobs/')).length).toBe(initialBlobRequests);
+});
+
 function makePdf(pageCount = 1): string {
   const content = 'BT /F1 18 Tf 30 350 Td (Reading sample PDF) Tj ET';
   const objects = [
