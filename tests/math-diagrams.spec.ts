@@ -110,7 +110,7 @@ test('math and diagrams render inside callouts and lists without damaging ordina
 test('preserves diagram and MathML rendering attributes', async ({ page }) => {
   const source = [
     '$$',
-    '\\sum_{k=1}^{n} \\frac{\\mathbf{x}_k^2}{\\sqrt{y_k}} + \\begin{bmatrix} a & b \\\\ c & d \\end{bmatrix} + \\cancel{\\color{red}{z}} + \\left(\\sqrt[3]{q}\\right) + \\overbrace{a+b}^{sum} + \\mathbb{R} + \\phantom{u} + \\smash{v} + \\text{label}',
+    '\\sum_{k=1}^{n} \\frac{\\mathbf{x}_k^2}{\\sqrt{y_k}} + \\begin{bmatrix} a & b \\\\ c & d \\end{bmatrix} + \\cancel{\\color{red}{z}} + \\left(\\sqrt[3]{q}\\right) + \\overbrace{a+b}^{sum} + \\mathbb{R} + \\mathrm{w} + \\phantom{u} + \\smash{v} + \\text{label}',
     '$$',
     '',
     '```mermaid',
@@ -144,7 +144,6 @@ test('preserves diagram and MathML rendering attributes', async ({ page }) => {
     '```',
   ].join('\n');
   await openNote(page, new StandInGitHub({ files: new Map([['Preserve.md', source]]) }), 'Preserve.md');
-
   await expect(page.locator('.markdown-body svg')).toHaveCount(5);
   await expect(page.locator('.markdown-body math[display="block"]')).toHaveCount(1);
   await expect(page.locator('.markdown-body math mtable')).toHaveCount(1);
