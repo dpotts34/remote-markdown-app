@@ -67,3 +67,8 @@ export function routeToCreate(folder: string, title?: string): void {
   const query = title === undefined ? '' : `?title=${encodeURIComponent(title)}`;
   location.hash = `#/create/${encodeURIComponent(folder)}${query}`;
 }
+
+export function routeToSavedNote(path: string): void {
+  history.replaceState(history.state, '', `#/note/${encodeURIComponent(path)}`);
+  dispatchEvent(new HashChangeEvent('hashchange'));
+}

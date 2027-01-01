@@ -23,9 +23,11 @@ test('a new note starts in its folder and is saved once without fetching its con
   const priorBlobReads = github.requests.filter(request => request.method === 'GET' && request.path.includes('/git/blobs/')).length;
   await page.getByRole('button', { name: 'Save' }).click();
   expect(github.requests.filter(request => request.method === 'GET' && request.path.includes('/git/blobs/'))).toHaveLength(priorBlobReads);
-  await expect(page.getByRole('link', { name: 'Field notes' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Field notes' })).toBeVisible();
   expect(github.files.get('Folder/Field notes.md')).toBe('# First entry');
   expect(github.commits.filter(commit => commit.path === 'Folder/Field notes.md')).toHaveLength(1);
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByRole('link', { name: 'Field notes' })).toBeVisible();
 });
 
 test('invalid and case-insensitive duplicate note titles explain the restriction', async ({ page }) => {
@@ -43,6 +45,8 @@ test('invalid and case-insensitive duplicate note titles explain the restriction
   await page.getByRole('button', { name: 'Create note' }).click();
   await page.getByLabel('Note text').fill('safe draft');
   await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('heading', { name: 'field notes' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back' }).click();
   await expect(page.getByRole('link', { name: 'field notes' })).toBeVisible();
   await page.getByRole('button', { name: 'New note' }).click();
   await title.fill('FIELD NOTES');
@@ -144,7 +148,7 @@ test('a lost create reply is confirmed by reading back the exact saved text', as
   await page.getByLabel('Note text').fill('accepted despite lost reply');
   github.loseNextSaveReply();
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('link', { name: 'Reply lost' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Reply lost' })).toBeVisible();
   expect(github.files.get('Folder/Reply lost.md')).toBe('accepted despite lost reply');
   expect(github.commits.filter(commit => commit.path === 'Folder/Reply lost.md')).toHaveLength(1);
 });
@@ -160,7 +164,7 @@ test('a lost reply can be retried after the user edits the draft', async ({ page
   await expect(page.locator('p[role=status]').filter({ hasText: 'Could not save' })).toBeVisible();
   await page.getByLabel('Note text').fill('edited after reply');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('link', { name: 'Retry after reply' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Retry after reply' })).toBeVisible();
   expect(github.files.get('Folder/Retry after reply.md')).toBe('edited after reply');
   expect(github.commits.filter(commit => commit.path === 'Folder/Retry after reply.md')).toHaveLength(2);
 });
@@ -178,7 +182,12 @@ test('a folder-qualified faded link creates its target folder and note', async (
   await page.getByRole('button', { name: 'Create note' }).click();
   await page.getByLabel('Note text').fill('followed the link');
   await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('heading', { name: 'New note' })).toBeVisible();
   expect(github.files.get('Missing folder/New note.md')).toBe('followed the link');
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByRole('heading', { name: 'Read me' })).toBeVisible();
+  await expect(page.locator('a.internal-link')).toHaveClass(/internal-link/);
+  await expect(page.locator('a.is-missing')).toHaveCount(0);
 });
 
 test('a search started from a folder suggests that folder, and a missing attachment offers no note creation', async ({ page }) => {

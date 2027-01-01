@@ -85,7 +85,6 @@ export function CreateNoteScreen({ settings, files, folder: initialFolder, title
     if (result.type === 'saved') {
       const latest = readDraft(settings.repo, draftPath);
       setMessage(latest ? 'Saved. Newer edits are still a draft.' : 'Saved.');
-      if (!latest) onBack();
     } else if (result.type === 'conflict') {
       setConflicted(true);
       setMessage('That path was created elsewhere. Your draft is safe; choose another name.');

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { type LoadedFileList } from '../files/file-list';
 import { listDrafts, readDraft, removeAllDrafts } from '../edit/drafts';
 import { RepositoryFileList, useRepositoryFileList } from '../files/repository-file-list';
-import { readRoute, routeTo, routeToCreate, type Route } from '../routes/router';
+import { readRoute, routeTo, routeToCreate, routeToSavedNote, type Route } from '../routes/router';
 import { goBack, observeScrollPositions } from '../routes/scroll';
 import { readSettings, saveSettings, type SavedSettings } from '../session/settings';
 import { abortPendingRequests, getRepository } from '../github/api';
@@ -29,7 +29,10 @@ function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }
     const clean = path.replace(/\\/g, '/');
     const folder = clean.includes('/') ? clean.slice(0, clean.lastIndexOf('/')) : '';
     const title = clean.slice(clean.lastIndexOf('/') + 1).replace(/\.md$/i, '');
-    routeToCreate(folder, title);
+    if (route.screen === 'note' && !draftPaths.has(route.path)) {
+      history.replaceState(history.state, '', `#/create/${encodeURIComponent(folder)}?title=${encodeURIComponent(title)}`);
+      dispatchEvent(new HashChangeEvent('hashchange'));
+    } else routeToCreate(folder, title);
   };
   const draftAsCreate = route.screen === 'note' && draftPaths.has(route.path);
   const createFolder = route.screen === 'create'
@@ -41,7 +44,10 @@ function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }
   return <>
     {truncated && <p role="alert" class="error incomplete-warning">GitHub returned an incomplete file list. Some notes or folders may be missing.</p>}
     {route.screen === 'create' || draftAsCreate
-      ? <CreateNoteScreen key={`${createFolder}/${createTitle ?? ''}`} settings={settings} files={files} folder={createFolder} title={createTitle} onBack={() => goBack(() => routeTo('folder', createFolder))} onSaved={addFile} />
+      ? <CreateNoteScreen key={`${createFolder}/${createTitle ?? ''}`} settings={settings} files={files} folder={createFolder} title={createTitle} onBack={() => routeTo('folder', createFolder)} onSaved={(path, sha) => {
+          addFile(path, sha);
+          routeToSavedNote(path);
+        }} />
       : route.screen === 'image'
       ? <ImageScreen settings={settings} files={files} path={route.path} onBack={() => {
           const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
