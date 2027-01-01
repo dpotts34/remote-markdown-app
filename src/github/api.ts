@@ -170,6 +170,7 @@ export async function getAttachment(owner: string, repo: string, sha: string, to
 
 export interface SavedContent {
   content: { path: string; sha: string };
+  commit?: { sha: string; parents?: Array<{ sha: string }> };
 }
 
 function encodeBase64(text: string): string {

@@ -324,6 +324,16 @@ export class StandInGitHub {
           await fulfill({ status: 422, json: { message: this.lastFailure, errors: [] } });
           return;
         }
+        if (content === undefined && body.sha !== undefined) {
+          this.lastFailure = 'Not Found';
+          await fulfill({ status: 404, json: { message: this.lastFailure } });
+          return;
+        }
+        if (content !== undefined && body.sha === undefined) {
+          this.lastFailure = `Invalid request.\n\n"${path}" already exists`;
+          await fulfill({ status: 422, json: { message: this.lastFailure, errors: [{ resource: 'Repository', code: 'already_exists', field: 'path' }] } });
+          return;
+        }
         const delay = this.nextSaveDelay;
         this.nextSaveDelay = 0;
         if (delay > 0) await new Promise<void>(resolve => setTimeout(resolve, delay));
@@ -367,7 +377,7 @@ export class StandInGitHub {
           return;
         }
         const newSha = sha1('blob', Buffer.from(saved, 'utf8'));
-        await fulfill({ status: currentContent === undefined ? 201 : 200, json: { content: { name: path.slice(path.lastIndexOf('/') + 1), path, sha: newSha, size: Buffer.byteLength(saved, 'utf8'), type: 'file' }, commit: { sha: sha1('commit', `${newSha}${body.message}`), message: body.message } } });
+        await fulfill({ status: currentContent === undefined ? 201 : 200, json: { content: { name: path.slice(path.lastIndexOf('/') + 1), path, sha: newSha, size: Buffer.byteLength(saved, 'utf8'), type: 'file' }, commit: { sha: sha1('commit', `${newSha}${body.message}`), message: body.message, parents: [{ sha: tree.commitSha }] } } });
         return;
       }
     }

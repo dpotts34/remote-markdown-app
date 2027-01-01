@@ -2,8 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { getBlob, GitHubError } from '../github/api';
 import { observeAttachments } from '../attachments/lazy-attachments';
 import { isTextFile, type NoteFile } from '../files/file-list';
-import { readDraft, removeDraft, writeDraft, type NoteDraft } from '../edit/drafts';
-import { saveDraft, waitForRunningSave } from '../edit/save';
+import { readDraft, removeDraft, restoreLineEndings, writeDraft, type NoteDraft } from '../edit/drafts';
+import { waitForRunningSave } from '../edit/save';
+import { ConflictScreen } from '../edit/conflict-screen';
+import { saveResolvingConflicts } from '../edit/resolve-save';
+import { saveNewDraft } from '../edit/create-note';
 import { diagramEnricher } from '../markdown/diagram-enricher';
 import { headingId } from '../markdown/heading-id';
 import { mathEnricher } from '../markdown/math-enricher';
@@ -45,6 +48,7 @@ export function NoteScreen({ settings, files, path, heading, onBack, onCreate, o
   const [state, setState] = useState<State>({ path, status: 'loading' });
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [deleted, setDeleted] = useState(false);
   const [message, setMessage] = useState('');
   const [storageError, setStorageError] = useState(false);
   const [rendered, setRendered] = useState<RenderedContent | null>(null);
@@ -82,7 +86,7 @@ export function NoteScreen({ settings, files, path, heading, onBack, onCreate, o
   useEffect(() => {
     if (state.path === path && state.status === 'ready') return;
     let active = true;
-
+    setDeleted(false);
     setState({ path, status: 'loading' });
     const [owner, repo] = settings.repo.split('/');
     async function openNote() {
@@ -91,7 +95,10 @@ export function NoteScreen({ settings, files, path, heading, onBack, onCreate, o
       const draft = readDraft(settings.repo, path);
       const file = latestFiles.current.find(item => item.type === 'blob' && item.path === path && isTextFile(item.path));
       if (!file) {
-        if (draft) setState({ path, status: 'ready', text: draft.baseText, sha: draft.sha, draft, message: 'This note is unavailable from GitHub. Your draft is safe on this device.' });
+        if (draft) {
+          setDeleted(true);
+          setState({ path, status: 'ready', text: draft.baseText, sha: draft.sha, draft, message: 'This note is unavailable from GitHub. Your draft is safe on this device.' });
+        }
         else setState({ path, status: 'missing' });
         return;
       }
@@ -101,7 +108,8 @@ export function NoteScreen({ settings, files, path, heading, onBack, onCreate, o
       } catch (error) {
         if (!active) return;
         if (draft) {
-          const missing = error instanceof GitHubError && error.kind === 'not-found';
+          const missing = error instanceof GitHubError && error.status === 404;
+          setDeleted(missing);
           setState({ path, status: 'ready', text: draft.baseText, sha: draft.sha, draft, message: missing
             ? 'This note is no longer available on GitHub. Your draft is safe on this device.'
             : 'Could not load the latest note. Your draft is safe on this device.' });
@@ -220,21 +228,33 @@ export function NoteScreen({ settings, files, path, heading, onBack, onCreate, o
     const draft = readDraft(settings.repo, path) ?? state.draft ?? { repo: settings.repo, path, text: displayText, baseText: state.text, baseSha: state.sha, sha: state.sha };
     setSaving(true);
     setMessage('Saving…');
-    let result;
+    let outcome;
     try {
-      result = await saveDraft(draft, settings.token, onSaved);
-    } catch {
-      setMessage('Could not prepare this save. Your draft is safe.');
+      outcome = await saveResolvingConflicts(draft, settings.token, onSaved);
+    } catch (error) {
+      if (error instanceof GitHubError && error.status === 404) {
+        setDeleted(true);
+        setMessage('This note was deleted on GitHub. Your draft is safe on this device.');
+        setSaving(false);
+        return;
+      }
+      setMessage(failureMessage(error, 'save'));
       setSaving(false);
       return;
     }
-    if (result.type === 'saved') {
+    const { result, draft: resolvedDraft, combined: autoCombined } = outcome;
+    if (result.type === 'conflict' && resolvedDraft.conflict) {
+      setState(current => current.path === path && current.status === 'ready' ? { ...current, draft: resolvedDraft, message: 'Resolve the overlapping changes. Your draft is safe.' } : current);
+      setEditing(false);
+      setMessage('Resolve the overlapping changes. Your draft is safe.');
+    } else if (result.type === 'saved') {
+      setDeleted(false);
       const latest = readDraft(settings.repo, path);
       const newerDraft = latest && latest.text !== result.sentText;
       setState(current => current.path === path && current.status === 'ready'
-        ? { ...current, text: result.text, sha: result.sha, draft: latest, message: newerDraft ? 'Saved. Newer edits are still a draft.' : 'Saved.' }
+        ? { ...current, text: result.text, sha: result.sha, draft: latest, message: newerDraft ? 'Saved. Newer edits are still a draft.' : autoCombined ? 'Changes combined and saved.' : 'Saved.' }
         : current);
-      setMessage(newerDraft ? 'Saved. Newer edits are still a draft.' : '');
+      setMessage(newerDraft ? 'Saved. Newer edits are still a draft.' : autoCombined ? 'Changes combined and saved.' : '');
       if (!newerDraft) setEditing(false);
     } else if (result.type === 'unchanged') {
       const latest = readDraft(settings.repo, path);
@@ -243,11 +263,42 @@ export function NoteScreen({ settings, files, path, heading, onBack, onCreate, o
         : current);
       setEditing(false);
       setMessage('No changes to save.');
-    } else if (result.type === 'conflict') setMessage('This note changed on GitHub since your draft began. Your draft is safe; combining changes is not available here yet.');
-    else if (result.type === 'deleted') setMessage('This note was deleted on GitHub. Your draft is safe on this device.');
+    } else if (result.type === 'conflict') setMessage('GitHub changed this note again. Your draft is safe; try saving again to check the newest version.');
+    else if (result.type === 'deleted') {
+      const deletedMessage = 'This note was deleted on GitHub. Your draft is safe on this device.';
+      setDeleted(true);
+      setEditing(false);
+      setState(current => current.path === path && current.status === 'ready' ? { ...current, message: deletedMessage, draft: readDraft(settings.repo, path) } : current);
+      setMessage(deletedMessage);
+    }
     else if (result.type === 'permission') setMessage('This token cannot save changes. Check that it has Contents write access. Your draft is safe.');
     else if (result.type === 'rejected') setMessage('GitHub rejected this save. Your draft is safe; check the file and try again.');
     else setMessage(failureMessage(result.type === 'failed' ? result.error : null, 'save'));
+    setSaving(false);
+  }
+
+  async function saveDeletedAsNew() {
+    if (state.status !== 'ready' || saving) return;
+    const draft = readDraft(settings.repo, path) ?? state.draft;
+    if (!draft) return;
+    setSaving(true);
+    setMessage('Saving as a new note…');
+    const newDraft = { ...draft, baseSha: null, sha: '', conflict: undefined };
+    try {
+      const result = await saveNewDraft(newDraft, settings.token, onSaved, { fromDeleted: true });
+      if (result.type === 'saved') {
+        const latest = readDraft(settings.repo, path);
+        const savedText = restoreLineEndings(draft.baseText, draft.text);
+        setState(current => current.path === path && current.status === 'ready'
+          ? { ...current, text: savedText, sha: latest?.sha ?? current.sha, draft: latest, message: 'Draft saved as a new note.' }
+          : current);
+        setDeleted(false);
+        setMessage('Draft saved as a new note.');
+        setEditing(false);
+      } else setMessage(result.type === 'failed' ? failureMessage(result.error, 'save') : 'That path is already taken. Your draft is safe.');
+    } catch (error) {
+      setMessage(failureMessage(error, 'save'));
+    }
     setSaving(false);
   }
 
@@ -271,7 +322,13 @@ export function NoteScreen({ settings, files, path, heading, onBack, onCreate, o
       <h1>{title}</h1>
     </header>
     {!editing && (message || state.message || state.draft) && <p role="status" class="draft-indicator">{message || state.message || 'This note has an unsaved draft.'}</p>}
-    {editing ? <>
+    {state.draft?.conflict ? <ConflictScreen
+      draft={state.draft}
+      onDraft={draft => { writeDraft(draft); setState(current => current.path === path && current.status === 'ready' ? { ...current, draft } : current); }}
+      onSave={() => void save()}
+      onDiscard={discard}
+      saving={saving}
+    /> : editing ? <>
       <label class="editor-label" for="note-text">Note text</label>
       <div class="edit-actions">
         <button onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
@@ -286,6 +343,10 @@ export function NoteScreen({ settings, files, path, heading, onBack, onCreate, o
         <button onClick={() => { setEditing(true); setMessage(''); }} disabled={saving}>Edit</button>
         {state.draft && <button class="secondary-button" onClick={discard}>Discard draft</button>}
       </div>
+      {deleted && <div class="deleted-actions">
+        <button onClick={() => void saveDeletedAsNew()} disabled={saving}>Save draft as new note</button>
+        <button class="secondary-button" onClick={discard} disabled={saving}>Discard draft</button>
+      </div>}
       {rendered?.path === path && rendered.source === displayText
         ? <article key={rendered.version} ref={article} class="markdown-body" onClick={onArticleClick} dangerouslySetInnerHTML={{ __html: rendered.content }} />
         : <p role="status">Rendering note…</p>}

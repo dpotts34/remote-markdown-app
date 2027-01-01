@@ -10,9 +10,10 @@ export type SaveResult =
   | { type: 'rejected' }
   | { type: 'failed'; error?: unknown };
 
-export type UpdateFileSha = (path: string, sha: string) => void;
+export type UpdateFileSha = (path: string, sha: string, commit?: { sha: string; parentSha: string }) => void;
 
 const runningSaves = new Map<string, Promise<unknown>>();
+const runningDraftSaves = new Map<string, Promise<SaveResult>>();
 
 function saveKey(repo: string, path: string): string {
   return `${encodeURIComponent(repo)}:${encodeURIComponent(path)}`;
@@ -36,15 +37,25 @@ export function runExclusiveSave<T>(repo: string, path: string, operation: () =>
 }
 
 export function saveDraft(draft: NoteDraft, token: string, updateFileSha: UpdateFileSha): Promise<SaveResult> {
-  return runExclusiveSave(draft.repo, draft.path, () => performSave(draft, token, updateFileSha));
+  const id = saveKey(draft.repo, draft.path);
+  const running = runningDraftSaves.get(id);
+  if (running) return running;
+  const result = runExclusiveSave(draft.repo, draft.path, () => performSave(draft, token, updateFileSha));
+  runningDraftSaves.set(id, result);
+  void result.then(() => {
+    if (runningDraftSaves.get(id) === result) runningDraftSaves.delete(id);
+  }, () => {
+    if (runningDraftSaves.get(id) === result) runningDraftSaves.delete(id);
+  });
+  return result;
 }
 
 export function saveDraftWhileLocked(draft: NoteDraft, token: string, updateFileSha: UpdateFileSha): Promise<SaveResult> {
   return performSave(draft, token, updateFileSha);
 }
 
-function saved(draft: NoteDraft, text: string, sha: string, sentText: string, updateFileSha: UpdateFileSha): SaveResult {
-  updateFileSha(draft.path, sha);
+function saved(draft: NoteDraft, text: string, sha: string, sentText: string, updateFileSha: UpdateFileSha, commit?: { sha: string; parentSha: string }): SaveResult {
+  updateFileSha(draft.path, sha, commit);
   const latest = readDraft(draft.repo, draft.path);
   if (latest?.text === sentText) {
     removeDraft(draft.repo, draft.path);
@@ -88,7 +99,10 @@ async function performSave(draft: NoteDraft, token: string, updateFileSha: Updat
   working = { ...working, lastSentHash: sentHash };
   try {
     const response = await putFile(owner, repo, working.path, token, working.sha, serialized);
-    return saved(working, serialized, response.content.sha, working.text, updateFileSha);
+    const commit = (response as typeof response & { commit?: { sha: string; parents: Array<{ sha: string }> } }).commit;
+    return saved(working, serialized, response.content.sha, working.text, updateFileSha, commit?.sha && commit.parents[0]?.sha
+      ? { sha: commit.sha, parentSha: commit.parents[0].sha }
+      : undefined);
   } catch (error) {
     if (error instanceof GitHubError && error.kind === 'forbidden') return { type: 'permission' };
     if (!(error instanceof GitHubError) || ![404, 409, 422].includes(error.status)) return { type: 'failed', error };

@@ -92,10 +92,10 @@ test('a stale conflict explicitly says the draft is safe', async ({ page }) => {
   await page.getByLabel('Note text').fill('local pending change');
   github.changeFromElsewhere('Folder/Read me.md', 'new remote version');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('status')).toContainText(/changed on GitHub.*draft is safe/i);
+  await expect(page.locator('.draft-indicator')).toContainText(/resolve the overlapping changes.*draft is safe/i);
 });
 
-test('an outdated save keeps its draft, and a retry recognizes text already accepted by GitHub', async ({ page }) => {
+test('a draft can be resolved after a newer version already matches it', async ({ page }) => {
   const github = new StandInGitHub();
   await openNote(page, github);
   await page.getByRole('button', { name: 'Edit' }).click();
@@ -104,12 +104,15 @@ test('an outdated save keeps its draft, and a retry recognizes text already acce
   await editor.fill(updated);
   github.changeFromElsewhere('Folder/Read me.md', '# changed elsewhere');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('status')).toContainText(/changed|conflict/i);
-  await expect(editor).toHaveValue(updated);
-  github.changeFromElsewhere('Folder/Read me.md', updated);
-  await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Local change.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Keep yours' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save resolved note' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Keep yours' }).click();
+  const resolved = await page.getByLabel('Combined note text').inputValue();
+  github.changeFromElsewhere('Folder/Read me.md', resolved);
+  await page.getByRole('button', { name: 'Save resolved note' }).click();
+  await expect(page.locator('.markdown-body')).toContainText('Local change.');
   expect(github.commits).toHaveLength(0);
+  expect(github.files.get('Folder/Read me.md')).toContain('Local change.');
 });
 
 test('a rejected save reports validation separately', async ({ page }) => {
@@ -145,8 +148,9 @@ test('deleted files are distinguished from token permission failures', async ({ 
   await page.getByLabel('Note text').fill('must remain a draft');
   github.files.delete('Folder/Read me.md');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('status')).toContainText(/deleted/i);
-  await expect(page.getByLabel('Note text')).toHaveValue('must remain a draft');
+  await expect(page.locator('.draft-indicator')).toContainText(/deleted/i);
+  await expect(page.getByRole('button', { name: 'Save draft as new note' })).toBeVisible();
+  await expect(page.locator('.markdown-body')).toContainText('must remain a draft');
 });
 
 test('invalid UTF-8 is reported as not editable', async ({ page }) => {
@@ -262,7 +266,7 @@ test('returning to a note during its save waits for the new SHA before another e
   expect(github.commits.map(commit => commit.content)).toEqual(['first version', 'second version']);
 });
 
-test('a missing or mismatched draft base stays visible and can never save cleanly', async ({ page }) => {
+test('a missing draft base shows both full versions and can still be saved safely', async ({ page }) => {
   const github = new StandInGitHub();
   await openNote(page, github);
   await page.getByRole('button', { name: 'Edit' }).click();
@@ -275,11 +279,16 @@ test('a missing or mismatched draft base stays visible and can never save cleanl
   await page.getByRole('button', { name: 'Edit' }).click();
   await expect(page.getByLabel('Note text')).toHaveValue('a draft that must be preserved');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.locator('.note-panel p[role="status"]').last()).toContainText(/changed on GitHub/i);
-  expect(github.commits).toHaveLength(0);
+  await expect(page.getByText('The original version is unavailable. Compare both full versions.')).toBeVisible();
+  await expect(page.locator('.conflict-versions')).toContainText('a draft that must be preserved');
+  await expect(page.locator('.conflict-versions')).toContainText('A readable note');
+  await page.getByRole('button', { name: 'Keep yours' }).click();
+  await page.getByRole('button', { name: 'Save resolved note' }).click();
+  await expect(page.locator('.markdown-body')).toContainText('a draft that must be preserved');
+  expect(github.commits).toHaveLength(1);
 });
 
-test('a mismatched base SHA keeps the draft visible and blocks saving', async ({ page }) => {
+test('a mismatched base SHA keeps the draft visible and lets the reader resolve it', async ({ page }) => {
   const github = new StandInGitHub();
   await openNote(page, github);
   await page.getByRole('button', { name: 'Edit' }).click();
@@ -294,8 +303,13 @@ test('a mismatched base SHA keeps the draft visible and blocks saving', async ({
   await page.getByRole('button', { name: 'Edit' }).click();
   await expect(page.getByLabel('Note text')).toHaveValue('a preserved edit');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.locator('.note-panel p[role="status"]').last()).toContainText(/changed on GitHub/i);
-  expect(github.commits).toHaveLength(0);
+  await expect(page.getByText('The original version is unavailable. Compare both full versions.')).toBeVisible();
+  await expect(page.locator('.conflict-versions')).toContainText('a preserved edit');
+  await expect(page.locator('.conflict-versions')).toContainText('A readable note');
+  await page.getByRole('button', { name: 'Keep yours' }).click();
+  await page.getByRole('button', { name: 'Save resolved note' }).click();
+  await expect(page.locator('.markdown-body')).toContainText('a preserved edit');
+  expect(github.commits).toHaveLength(1);
 });
 
 test('plain text files are editable', async ({ page }) => {

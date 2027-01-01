@@ -71,12 +71,14 @@ test('a missing note can be created and a path collision keeps a draft that can 
   await expect(page.getByRole('status')).toContainText('created elsewhere');
   await expect(page.getByLabel('Note text')).toHaveValue('my new text');
   await page.getByRole('button', { name: 'Choose another name' }).click();
+  await expect(page.getByLabel('Title')).toHaveValue('New note');
+  await expect(page.getByText(/name is now taken/i)).toBeVisible();
   await page.getByLabel('Title').fill('Different name');
   await page.getByRole('button', { name: 'Create note' }).click();
   await expect(page.getByLabel('Note text')).toHaveValue('my new text');
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(page.getByRole('link', { name: 'Different name Draft' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'New note Draft' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'New note Draft' })).toHaveCount(0);
 });
 
 test('an unsaved new note survives reload and is findable as a draft in its folder', async ({ page }) => {
@@ -88,8 +90,36 @@ test('an unsaved new note survives reload and is findable as a draft in its fold
   await page.goto('/#/folder/Folder');
   await expect(page.getByText('Draft')).toBeVisible();
   await page.getByRole('link', { name: 'Persistent Draft' }).click();
-  await page.getByRole('button', { name: 'Create note' }).click();
   await expect(page.getByLabel('Note text')).toHaveValue('kept on this phone');
+});
+
+test('opening a new-note draft goes straight to its editor', async ({ page }) => {
+  await connected(page);
+  await page.goto('/#/create/Folder?title=Persistent');
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await page.getByLabel('Note text').fill('kept on this phone');
+  await page.goto('/#/folder/Folder');
+  await page.getByRole('link', { name: 'Persistent Draft' }).click();
+  await expect(page.getByLabel('Note text')).toHaveValue('kept on this phone');
+  await expect(page.getByLabel('Title')).toHaveCount(0);
+});
+
+test('a blank create draft can be discarded and Back does not leave an empty draft', async ({ page }) => {
+  await connected(page);
+  await page.goto('/#/create/Folder?title=Untyped');
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.goto('/#/folder/Folder');
+  await expect(page.getByRole('link', { name: 'Untyped Draft' })).toHaveCount(0);
+  await page.goto('/#/create/Folder?title=Typed');
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await page.getByLabel('Note text').fill('draft text');
+  await page.getByRole('button', { name: 'Discard' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Discard draft' }).click();
+  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+  await page.goto('/#/folder/Folder');
+  await expect(page.getByRole('link', { name: 'Typed Draft' })).toHaveCount(0);
 });
 
 test('new-note drafts are listed by name before sign-out removes them', async ({ page }) => {

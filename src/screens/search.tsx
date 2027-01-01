@@ -55,6 +55,5 @@ export function SearchScreen({ files, query, folder, showHidden, onHiddenChange,
       </>
       : <><p class="empty-state">No matching notes.</p><button class="secondary-button" onClick={() => onCreate(folder)}>New note</button></>
       : <FolderScreen files={files} path={folder} showHidden={showHidden} onOpen={onOpen} onBack={path => routeTo('folder', path)} onCreate={onCreate} draftPaths={draftPaths} />}
-。
   </main>;
 }
