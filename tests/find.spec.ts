@@ -22,6 +22,75 @@ test('search finds title fragments across folders without case sensitivity and s
   await expect(page.getByRole('link', { name: /Child.*Nested/ })).toBeVisible();
 });
 
+test('search results strip Markdown extensions and sort exact, prefix, then remaining titles alphabetically', async ({ page }) => {
+  const github = new StandInGitHub({ files: new Map([
+    ['Folder/Zebra Read.md', '# Zebra'],
+    ['Folder/Read later.md', '# Later'],
+    ['Folder/Read.md', '# Exact'],
+    ['Folder/A Read note.md', '# Other'],
+    ['Folder/Read ahead.md', '# Ahead'],
+  ]) });
+  await connected(page, github);
+  await page.getByRole('searchbox', { name: 'Find a note' }).fill('read');
+  await expect(page.locator('.search-results strong').first()).toHaveText('Read');
+  await expect(page.locator('.search-results strong').allTextContents()).resolves.toEqual([
+    'Read', 'Read ahead', 'Read later', 'A Read note', 'Zebra Read',
+  ]);
+});
+
+test('clearing search restores its originating folder and browser back leaves search', async ({ page }) => {
+  await connected(page);
+  await page.getByRole('link', { name: 'Folder' }).click();
+  await page.getByRole('searchbox', { name: 'Find a note' }).fill('child');
+  await expect(page.getByRole('link', { name: /Child.*Nested/ })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('link', { name: 'Read me' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/folder/Folder');
+
+  await page.getByRole('searchbox', { name: 'Find a note' }).fill('child');
+  await page.getByRole('searchbox', { name: 'Find a note' }).fill('');
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/folder/Folder');
+  await expect(page.getByRole('link', { name: 'Read me' })).toBeVisible();
+});
+
+test('folder and search cards are not nested', async ({ page }) => {
+  await connected(page);
+  await expect(page.locator('main.panel main.panel')).toHaveCount(0);
+});
+
+test('folder and search restore scroll and expanded rows after opening a note', async ({ page }) => {
+  const files = new Map<string, string>();
+  for (let index = 0; index < 3000; index += 1) files.set(`Large/${String(index).padStart(4, '0')}.md`, `# Note ${index}`);
+  await connected(page, new StandInGitHub({ files }));
+  await page.getByRole('link', { name: 'Large' }).click();
+  for (let pageNumber = 0; pageNumber < 2; pageNumber += 1) {
+    await page.getByRole('button', { name: 'Show more items' }).click();
+  }
+  await expect(page.locator('.file-list li')).toHaveCount(300);
+  const folderRow = page.locator('.file-list li').nth(149);
+  await folderRow.scrollIntoViewIfNeeded();
+  const folderScroll = await page.evaluate(() => window.scrollY);
+  await folderRow.getByRole('link').click();
+  await expect(page.locator('.note-header')).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('.file-list li')).toHaveCount(300);
+  await expect.poll(() => page.evaluate(() => Math.abs(window.scrollY - folderScroll))).toBeLessThan(10);
+
+  await page.getByRole('searchbox', { name: 'Find a note' }).fill('0');
+  for (let pageNumber = 0; pageNumber < 2; pageNumber += 1) {
+    await page.getByRole('button', { name: 'Show more results' }).click();
+  }
+  await expect(page.locator('.search-results li')).toHaveCount(300);
+  const resultRow = page.locator('.search-results li').nth(149);
+  await resultRow.scrollIntoViewIfNeeded();
+  const searchScroll = await page.evaluate(() => window.scrollY);
+  await resultRow.getByRole('link').click();
+  await expect(page.locator('.note-header')).toBeVisible();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.locator('.search-results li')).toHaveCount(300);
+  await expect.poll(() => page.evaluate(() => Math.abs(window.scrollY - searchScroll))).toBeLessThan(10);
+});
+
 test('note back navigation restores folder and search routes, including browser back', async ({ page }) => {
   await connected(page);
   await page.getByRole('link', { name: 'Folder' }).click();
@@ -44,6 +113,10 @@ test('hidden files and folders are opt-in, remembered, and hidden text files ope
     ['.hidden/image.png', '\u0000\u00ff'],
     ['Visible.md', '# Visible'],
     ['Visible.txt', 'plain text & <safe>'],
+    ['.gitignore', 'ignored: false'],
+    ['Canvas.canvas', '{"nodes": []}'],
+    ['Bom.txt', '\uFEFFdisplayed'],
+    ['Corrupt.txt', `before${String.fromCharCode(0)}after`],
   ]) });
   await connected(page, github);
   await expect(page.getByRole('link', { name: '.hidden', exact: true })).toHaveCount(0);
@@ -54,11 +127,24 @@ test('hidden files and folders are opt-in, remembered, and hidden text files ope
   await page.getByRole('link', { name: 'Visible.txt' }).click();
   await expect(page.getByText('plain text & <safe>')).toBeVisible();
   await page.getByRole('button', { name: 'Back' }).click();
+  await page.evaluate(() => { location.hash = `#/note/${encodeURIComponent('.gitignore')}`; });
+  await expect(page.getByText('ignored: false')).toBeVisible();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('link', { name: 'Canvas.canvas' }).click();
+  await expect(page.getByText('{"nodes": []}')).toBeVisible();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('link', { name: 'Bom.txt' }).click();
+  await expect(page.getByText('displayed', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('link', { name: 'Corrupt.txt' }).click();
+  await expect(page.getByRole('alert')).toHaveText("This file can't be shown as text.");
+  await page.getByRole('button', { name: 'Back' }).click();
   await page.getByRole('searchbox', { name: 'Find a note' }).fill('secret');
   await expect(page.getByRole('link', { name: /Secret/ })).toHaveCount(0);
   await page.getByRole('searchbox', { name: 'Find a note' }).fill('');
   const option = page.getByRole('checkbox', { name: 'Show hidden folders' });
   await option.check();
+  await expect(page.getByRole('link', { name: '.gitignore' })).toBeVisible();
   await page.getByRole('link', { name: '.hidden', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Secret' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'config.json' })).toBeVisible();
@@ -89,6 +175,9 @@ test('folders and search stay responsive across 3,000 notes', async ({ page }) =
   await page.getByRole('link', { name: 'Large' }).click();
   await expect(page.getByRole('link', { name: '0000' })).toBeVisible({ timeout: 2500 });
   expect(Date.now() - folderStarted).toBeLessThan(2500);
+  const firstMore = page.getByRole('button', { name: 'Show more items' });
+  const lastVisibleRow = page.locator('.file-list li').last();
+  expect((await firstMore.boundingBox())!.y).toBeGreaterThan((await lastVisibleRow.boundingBox())!.y);
   await expect(page.locator('.file-list li')).toHaveCount(100);
   await expect(page.getByText('Showing 100 of 3000 items')).toBeVisible();
   await page.getByRole('button', { name: 'Show more items' }).click();
@@ -100,4 +189,7 @@ test('folders and search stay responsive across 3,000 notes', async ({ page }) =
   await page.getByRole('searchbox', { name: 'Find a note' }).fill('0');
   await expect(page.locator('.search-results li')).toHaveCount(100);
   await expect(page.getByRole('button', { name: 'Show more results' })).toBeVisible();
+  const moreResults = page.getByRole('button', { name: 'Show more results' });
+  const lastResult = page.locator('.search-results li').last();
+  expect((await moreResults.boundingBox())!.y).toBeGreaterThan((await lastResult.boundingBox())!.y);
 });

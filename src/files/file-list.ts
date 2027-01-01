@@ -32,7 +32,7 @@ export function isHidden(path: string): boolean {
 }
 
 export function isTextFile(path: string): boolean {
-  return /\.(?:md|txt|text|json|jsonc|ya?ml|csv|tsv|log|xml|html?|css|js|mjs|cjs|sh|toml|ini|conf|properties|sql|svg|canvas)$/i.test(path);
+  return !/\.(?:png|jpe?g|gif|webp|bmp|ico|pdf|zip|7z|rar|gz|bz2|xz|tar|mp3|wav|flac|ogg|m4a|mp4|m4v|mov|avi|mkv|webm|woff2?|ttf|otf|eot|wasm|exe|dll|so|dylib|class|jar|psd|heic|avif|sqlite|db|docx|xlsx|pptx|pages)$/i.test(path);
 }
 
 export function childrenOf(files: NoteFile[], folder: string, showHidden = false): NoteFile[] {

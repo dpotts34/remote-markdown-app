@@ -12,9 +12,10 @@ interface RouteProps {
   settings: SavedSettings;
   route: Route;
   onSettings(settings: SavedSettings): void;
+  onQueryChange(query: string): void;
 }
 
-function RouteScreen({ settings, route, onSettings }: RouteProps) {
+function RouteScreen({ settings, route, onSettings, onQueryChange }: RouteProps) {
   const { files, truncated } = useRepositoryFileList();
   return <>
     {truncated && <p role="alert" class="error incomplete-warning">GitHub returned an incomplete file list. Some notes or folders may be missing.</p>}
@@ -23,7 +24,7 @@ function RouteScreen({ settings, route, onSettings }: RouteProps) {
           const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
           goBack(() => routeTo('folder', parent));
         }} />
-      : <SearchScreen files={files} query={route.screen === 'search' ? route.query : ''} folder={route.screen === 'folder' ? route.path : ''} showHidden={settings.showHidden} onHiddenChange={showHidden => onSettings({ ...settings, showHidden })} onOpen={(nextPath, isFolder) => routeTo(isFolder ? 'folder' : 'note', nextPath)} />}
+      : <SearchScreen files={files} query={route.screen === 'search' ? route.query : ''} folder={route.screen === 'folder' ? route.path : ''} showHidden={settings.showHidden} onHiddenChange={showHidden => onSettings({ ...settings, showHidden })} onQueryChange={onQueryChange} onOpen={(nextPath, isFolder) => routeTo(isFolder ? 'folder' : 'note', nextPath)} />}
   </>;
 }
 
@@ -54,5 +55,8 @@ export function AppShell() {
   return <RepositoryFileList settings={settings} initialFiles={initialFiles}><RouteScreen settings={settings} route={route} onSettings={next => {
     saveSettings(next);
     setSettings(next);
+  }} onQueryChange={query => {
+    routeTo('search', query);
+    setRoute(readRoute());
   }} /></RepositoryFileList>;
 }
