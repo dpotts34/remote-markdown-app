@@ -20,7 +20,7 @@ export const diagramEnricher: MarkdownEnricher = {
     const pele = await import('pele/lazy');
     for (const token of diagrams) {
       try {
-        const svg = (await pele.renderAsync(token.content, { links: false, images: false, maxWidth: 640 })).svg;
+        const svg = (await pele.renderAsync(decodeEntities(token.content), { links: false, images: false, maxWidth: 640 })).svg;
         token.meta ??= {};
         token.meta.richHtml = `<div class="diagram-scroll">${inlineStyleFreeSvg(svg)}</div>`;
       } catch {
@@ -35,6 +35,21 @@ function isMermaidFence(token: Token): boolean {
   return token.type === 'fence' && token.info.trim().toLowerCase().split(/[ \t]+/, 1)[0] === 'mermaid';
 }
 
+/** Mermaid labels may use any HTML entity, but Pele only knows some. Those that could end a label are left to Pele. */
+function decodeEntities(source: string): string {
+  const decoder = document.createElement('textarea');
+  return source.replace(/&[a-z][a-z0-9]*;/gi, entity => {
+    decoder.innerHTML = entity;
+    return /[<>&"']/.test(decoder.value) ? entity : decoder.value;
+  });
+}
+
+const STYLE_ATTRIBUTES = new Set([
+  'fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-opacity', 'opacity', 'rx', 'ry',
+  'font-weight', 'font-style', 'font-size', 'text-decoration',
+]);
+
+/** The app's security policy blocks inline styles, so a diagram's own colours and lines become SVG attributes. */
 function inlineStyleFreeSvg(svg: string): string {
   const variables: Record<string, string> = {
     '--_bg': 'var(--pele-bg, #fff)', '--_fg': 'var(--pele-fg, #1f1f1f)', '--_m': 'var(--pele-muted, #6e6e6e)',
@@ -43,5 +58,14 @@ function inlineStyleFreeSvg(svg: string): string {
     '--_fm': 'var(--pele-font-mono, monospace)', '--_w': 'var(--pele-font-weight, 400)',
     '--_hw': 'var(--pele-heading-weight, 700)', '--_tw': 'var(--pele-title-weight, 700)',
   };
-  return svg.replace(/var\((--_[a-z]+)\)/g, (_match, name: string) => variables[name] ?? 'initial');
+  const root = new DOMParser().parseFromString(svg, 'text/html').querySelector('svg')!;
+  for (const element of root.querySelectorAll('[style]')) {
+    for (const declaration of element.getAttribute('style')!.split(';')) {
+      const [name, value] = declaration.split(/:(.*)/s).map(part => part?.trim());
+      if (!name || !value || !STYLE_ATTRIBUTES.has(name) || (name === 'rx' && value.startsWith('var('))) continue;
+      element.setAttribute(name, value.replace(/\s*!important$/i, ''));
+    }
+    element.removeAttribute('style');
+  }
+  return root.outerHTML.replace(/var\((--_[a-z]+)\)/g, (_match, name: string) => variables[name] ?? 'initial');
 }

@@ -22,10 +22,11 @@ interface RouteProps {
   route: Route;
   onSettings(settings: SavedSettings): void;
   onQueryChange(query: string): void;
+  onSignOut(): void;
   retrySignal: number;
 }
 
-function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }: RouteProps) {
+function RouteScreen({ settings, route, onSettings, onQueryChange, onSignOut, retrySignal }: RouteProps) {
   const { files, loaded, truncated, refreshVersion, recordSave, currentFiles } = useRepositoryFileList();
   const repoDrafts = listDrafts().filter(draft => draft.repo === settings.repo);
   const draftPaths = new Set(repoDrafts.map(draft => draft.path));
@@ -66,6 +67,7 @@ function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }
       folder={route.screen === 'search' ? route.folder : route.screen === 'folder' ? route.path : ''}
       onSettings={onSettings}
       onQueryChange={onQueryChange}
+      onSignOut={onSignOut}
       onCreate={folder => routeToCreate(folder)}
       onOpen={(path, isFolder) => {
         routeTo(isFolder ? 'folder' : isPdf(path) ? 'pdf' : isImage(path) ? 'image' : 'note', path);
@@ -158,15 +160,6 @@ export function AppShell() {
     setNeedsToken(false);
   }
 
-  function signOut() {
-    const drafts = listDrafts();
-    if (drafts.length) {
-      setSignOutDrafts(drafts);
-      return;
-    }
-    finishSignOut();
-  }
-
   async function finishSignOut() {
     setSigningOut(true);
     if (signOutDrafts?.length) {
@@ -191,18 +184,20 @@ export function AppShell() {
   }
   return <RepositoryFileList settings={settings} initialFiles={initialFiles} retrySignal={retrySignal}><>
     {offline && <p role="status" class="offline-message">You’re offline. Reconnect to continue.</p>}
-    <RouteScreen settings={settings} route={route} retrySignal={retrySignal} onSettings={next => {
+    <RouteScreen settings={settings} route={route} retrySignal={retrySignal} onSignOut={() => setSignOutDrafts(listDrafts())} onSettings={next => {
     saveSettings(next);
     setSettings(next);
   }} onQueryChange={query => {
     routeTo('search', query);
     if (query) setRoute(readRoute());
   }} />
-    {route.screen === 'folder' && <button type="button" class="sign-out-button" onClick={signOut}>Sign out</button>}
     {needsToken && <SessionScreen initialRepo={settings.repo} tokenOnly onCancel={() => setNeedsToken(false)} onConnected={connected} />}
-    {signOutDrafts && <ConfirmDialog title="Sign out and remove drafts?" confirm={signingOut ? 'Signing out…' : 'Sign out and remove drafts'} cancel="Keep drafts" busy={signingOut} onConfirm={() => void finishSignOut()} onCancel={() => setSignOutDrafts(null)}>
-      <p>The following drafts will be removed from this phone:</p>
-      <ul class="signout-drafts">{signOutDrafts.map(draft => <li>{draft.path}</li>)}</ul>
+    {signOutDrafts && <ConfirmDialog title={signOutDrafts.length ? 'Sign out and remove drafts?' : 'Sign out?'} confirm={signingOut ? 'Signing out…' : signOutDrafts.length ? 'Sign out and remove drafts' : 'Sign out'} cancel={signOutDrafts.length ? 'Keep drafts' : 'Stay signed in'} busy={signingOut} onConfirm={() => void finishSignOut()} onCancel={() => setSignOutDrafts(null)}>
+      <p>You will need your access token to sign in again.</p>
+      {signOutDrafts.length > 0 && <>
+        <p>The following drafts will be removed from this phone:</p>
+        <ul class="signout-drafts">{signOutDrafts.map(draft => <li>{draft.path}</li>)}</ul>
+      </>}
     </ConfirmDialog>}
   </></RepositoryFileList>;
 }

@@ -1,6 +1,6 @@
 import { isNote } from '../files/file-kind';
 import { folderOf, titleOf } from '../files/paths';
-import { useLayoutEffect, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { isHidden, type RepoEntry } from '../files/file-list';
 import type { SavedSettings } from '../session/settings';
 import { FolderScreen } from './folder';
@@ -17,10 +17,11 @@ interface Props {
   onQueryChange(query: string): void;
   onOpen(path: string, isFolder: boolean): void;
   onCreate(path: string): void;
+  onSignOut(): void;
   draftPaths: Set<string>;
 }
 
-export function SearchScreen({ files, query, folder, settings, onSettings, onQueryChange, onOpen, onCreate, draftPaths }: Props) {
+export function SearchScreen({ files, query, folder, settings, onSettings, onQueryChange, onOpen, onCreate, onSignOut, draftPaths }: Props) {
   const { showHidden } = settings;
   const [visibleCount, setVisibleCount] = useState(readVisibleRows);
   useLayoutEffect(() => {
@@ -28,6 +29,7 @@ export function SearchScreen({ files, query, folder, settings, onSettings, onQue
     restoreScrollPosition();
     finishScrollRestore();
   }, [query, folder]);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [, redraw] = useState(0);
   const everywhere = !folder || readSearchEverywhere();
   const folderName = folder.slice(folder.lastIndexOf('/') + 1);
@@ -55,8 +57,18 @@ export function SearchScreen({ files, query, folder, settings, onSettings, onQue
 
   return <main class="panel browse-panel">
     {query.trim() && <header class="screen-header"><div><div class="eyebrow">NOTES REPO</div><h1>Search notes</h1></div></header>}
-    <label class="search-label">{everywhere ? 'Find a note' : `Find a note in ${folderName}`}<input type="search" value={query} onInput={event => onQueryChange((event.currentTarget as HTMLInputElement).value)} /></label>
-    <label class="hidden-toggle"><input type="checkbox" checked={showHidden} onChange={event => onSettings({ ...settings, showHidden: (event.currentTarget as HTMLInputElement).checked })} /> Show hidden files and folders</label>
+    <label class="search-label" for="note-search">{everywhere ? 'Find a note' : `Find a note in ${folderName}`}</label>
+    <div class="search-field">
+      <input ref={searchInput} id="note-search" type="search" value={query} onInput={event => onQueryChange((event.currentTarget as HTMLInputElement).value)} />
+      {query && <button type="button" aria-label="Clear search" onClick={() => {
+        searchInput.current?.focus();
+        onQueryChange('');
+      }}>×</button>}
+    </div>
+    <div class="list-options">
+      <label class="hidden-toggle"><input type="checkbox" checked={showHidden} onChange={event => onSettings({ ...settings, showHidden: (event.currentTarget as HTMLInputElement).checked })} /> Show hidden files and folders</label>
+      {!term && <button type="button" class="sign-out-button" onClick={onSignOut}>Sign out</button>}
+    </div>
     {term && folder && <div class="search-scope" role="group" aria-label="Where to search">
       <button type="button" aria-pressed={!everywhere} onClick={() => searchEverywhere(false)}>{folderName} ({folderMatches.length})</button>
       <button type="button" aria-pressed={everywhere} onClick={() => searchEverywhere(true)}>Everywhere ({allMatches.length})</button>

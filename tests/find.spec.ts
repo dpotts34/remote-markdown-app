@@ -309,3 +309,45 @@ test('a note reached through a link shows where it is, and its path opens the fo
   await page.goBack();
   await expect(page.locator('.markdown-body')).toContainText('found it');
 });
+
+test('the search box can be emptied with one tap and stays ready for typing', async ({ page }) => {
+  await connected(page);
+  await page.getByRole('link', { name: 'Folder', exact: true }).click();
+  const search = page.getByRole('searchbox');
+  await expect(page.getByRole('button', { name: 'Clear search' })).toHaveCount(0);
+  await search.fill('child');
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  await expect(search).toHaveValue('');
+  await expect(search).toBeFocused();
+  await expect(page.getByRole('navigation', { name: 'Folder path' })).toHaveText('Notes repo / Folder');
+  await expect(page.getByRole('button', { name: 'Clear search' })).toHaveCount(0);
+});
+
+test('Home leads from a deep note straight to the top folder, and Back returns to the note', async ({ page }) => {
+  await connected(page);
+  await page.goto('/#/note/Folder%2FNested%2FChild.md');
+  await page.getByRole('button', { name: 'Home' }).click();
+  await expect(page.getByRole('navigation', { name: 'Folder path' })).toHaveText('Notes repo');
+  await expect(page.getByRole('link', { name: 'Folder', exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('.note-header').getByRole('heading', { name: 'Child' })).toBeVisible();
+});
+
+test('signing out asks first, even without drafts', async ({ page }) => {
+  await connected(page);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: 'Stay signed in' }).click();
+  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByLabel('Access token')).toBeVisible();
+});
+
+test('the folder controls fit a narrow phone', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 700 });
+  await connected(page);
+  await page.getByLabel('Sort by').selectOption('Last edited');
+  const right = (locator: ReturnType<Page['locator']>) => locator.evaluate(element => element.getBoundingClientRect().right);
+  expect(await right(page.getByRole('button', { name: 'New note' }))).toBeLessThanOrEqual(await right(page.locator('.browse-tools')) + 0.5);
+  expect(await right(page.getByRole('button', { name: 'Sign out' }))).toBeLessThanOrEqual(await right(page.locator('.list-options')) + 0.5);
+});

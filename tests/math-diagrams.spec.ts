@@ -190,3 +190,27 @@ test('preserves diagram and MathML rendering attributes', async ({ page }) => {
   }))).toBeTruthy();
   await expect(page.locator('.markdown-body svg[style], .markdown-body svg style, .markdown-body math[style], .markdown-body math *[style]')).toHaveCount(0);
 });
+
+test('a diagram keeps its own colours, hidden boxes and blank labels', async ({ page }) => {
+  const diagram = [
+    'flowchart LR',
+    '  subgraph Outer ["Parts"]',
+    '    subgraph Plain [" "]',
+    '      A["one"] ~~~ B["&emsp;&emsp;<br><br>"]',
+    '    end',
+    '  end',
+    '  classDef box fill:#CFDCEE,stroke:#3F72A6,stroke-width:2px,rx:5px;',
+    '  classDef invisible fill:none,stroke:none;',
+    '  class A,B box;',
+    '  class Plain invisible;',
+  ].join('\n');
+  await openNote(page, new StandInGitHub({ files: new Map([['Diagram.md', `\`\`\`mermaid\n${diagram}\n\`\`\``]]) }), 'Diagram.md');
+  const look = (id: string) => page.locator(`.markdown-body [data-id="${id}"] > rect`).evaluate(rect => {
+    const { fill, stroke, strokeWidth, rx } = getComputedStyle(rect);
+    return { fill, stroke, strokeWidth, rx };
+  });
+  expect(await look('A')).toEqual({ fill: 'rgb(207, 220, 238)', stroke: 'rgb(63, 114, 166)', strokeWidth: '2px', rx: '5px' });
+  expect(await look('Plain')).toMatchObject({ fill: 'none', stroke: 'none' });
+  await expect(page.locator('.markdown-body svg')).not.toContainText('emsp');
+  await expect(page.locator('.markdown-body svg [style]')).toHaveCount(0);
+});

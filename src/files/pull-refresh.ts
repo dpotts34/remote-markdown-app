@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 const RELEASE_DISTANCE = 72;
+// Movement too small to tell which way the finger is going.
+const WOBBLE = 10;
 
 export function usePullRefresh(refresh: () => void, enabled: boolean): string {
   const refreshRef = useRef(refresh);
@@ -47,6 +49,7 @@ export function usePullRefresh(refresh: () => void, enabled: boolean): string {
       const touch = event.touches[0];
       const dx = touch.clientX - startX;
       const dy = touch.clientY - startY;
+      if (Math.hypot(dx, dy) < WOBBLE) return;
       if (dy <= 0 || Math.abs(dx) > dy) {
         reset();
         return;
@@ -61,7 +64,8 @@ export function usePullRefresh(refresh: () => void, enabled: boolean): string {
       const touch = event.changedTouches[0];
       const dx = touch.clientX - startX;
       const dy = touch.clientY - startY;
-      if (window.scrollY === 0 && dy >= RELEASE_DISTANCE && dy > Math.abs(dx) * 1.3) refreshRef.current();
+      // iOS scrolls past the top during a pull, which makes scrollY negative.
+      if (window.scrollY <= 0 && dy >= RELEASE_DISTANCE && dy > Math.abs(dx) * 1.3) refreshRef.current();
       reset();
     };
     document.addEventListener('touchstart', start, { passive: true });

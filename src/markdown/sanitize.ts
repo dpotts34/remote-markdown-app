@@ -13,7 +13,7 @@ const ALLOWED_TAGS = [
 const ALLOWED_ATTR = [
   'href', 'src', 'alt', 'loading', 'decoding', 'referrerpolicy', 'data-attachment-path', 'data-embed-path', 'data-embed-heading', 'data-embed-title', 'data-embed-chain', 'data-embed-depth', 'data-embedded', 'target', 'rel', 'type', 'checked', 'disabled', 'class', 'id', 'open', 'data-source-line',
   'xmlns', 'viewBox', 'd', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width',
-  'height', 'fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap',
+  'height', 'fill', 'fill-opacity', 'opacity', 'text-decoration', 'stroke-opacity', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap',
   'stroke-linejoin', 'points', 'transform', 'clip-path', 'role', 'aria-label', 'aria-roledescription',
   'focusable', 'preserveAspectRatio', 'encoding', 'text-anchor', 'font-family', 'font-size', 'font-style',
   'font-weight', 'data-id', 'data-icon', 'xml:space',

@@ -21,6 +21,7 @@ import { failureMessage } from '../session/failures';
 import type { SavedSettings } from '../session/settings';
 import { DiscardDraftDialog } from './confirm-dialog';
 import { FileLocation } from './folder-path';
+import { HomeButton } from './home-button';
 import { RefreshControls, RefreshMessages } from './refresh-controls';
 
 interface Props {
@@ -376,6 +377,7 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
       <header class="note-header">
         <div class="note-toolbar">
           <button class="back-button" onClick={onBack} aria-label="Back">‹</button>
+          <HomeButton />
           <RefreshControls />
         </div>
         <h1>{title}</h1>
@@ -393,6 +395,7 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
     <header class="note-header">
       <div class="note-toolbar">
         <button class="back-button" onClick={onBack} aria-label="Back">‹</button>
+        <HomeButton />
         <RefreshControls />
         {!editing && !draft?.conflict && <button onClick={() => { setEditing(true); setMessage(''); }} disabled={saving}>Edit</button>}
       </div>

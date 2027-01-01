@@ -164,6 +164,7 @@ test('signing out in one tab signs out the other', async ({ context, page }) => 
   await expect(other.getByRole('heading', { name: 'Folders' })).toBeVisible();
   await page.goto('/#/folder/');
   await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('dialog', { name: 'Sign out?' }).getByRole('button', { name: 'Sign out' }).click();
   await expect(other.getByLabel('Access token')).toBeVisible();
 });
 

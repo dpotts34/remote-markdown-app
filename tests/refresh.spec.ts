@@ -132,13 +132,16 @@ test('pulling down at the top refreshes the open note', async ({ page }) => {
   github.changeFromElsewhere('Folder/Read me.md', '# Refreshed by gesture');
   await page.evaluate(() => {
     const target = document.body;
-    const touch = (clientY: number) => ({ clientX: 100, clientY } as Touch);
+    const touch = (clientY: number, clientX = 100) => ({ clientX, clientY } as Touch);
     const dispatchTouch = (type: string, touches: Touch[], changedTouches: Touch[]) => {
       const event = new Event(type, { bubbles: true }) as TouchEvent;
       Object.defineProperties(event, { touches: { value: touches }, changedTouches: { value: changedTouches } });
       target.dispatchEvent(event);
     };
     dispatchTouch('touchstart', [touch(24)], [touch(24)]);
+    // A finger wobbles sideways before it pulls, and iOS scrolls past the top while it does.
+    dispatchTouch('touchmove', [touch(25, 103)], [touch(25, 103)]);
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: -60 });
     dispatchTouch('touchmove', [touch(130)], [touch(130)]);
   });
   await expect(page.getByText('Release to refresh')).toBeVisible();

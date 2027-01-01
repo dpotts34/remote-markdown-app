@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { getAttachment } from '../github/api';
 import type { RepoEntry } from '../files/file-list';
 import { FileLocation } from './folder-path';
+import { HomeButton } from './home-button';
 import type { SavedSettings } from '../session/settings';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 
@@ -49,10 +50,10 @@ export function PdfScreen({ settings, files, path, page: initialPage, onBack }: 
     if (!document || !initialPage) return;
     requestAnimationFrame(() => window.document.querySelector(`[aria-label=\"PDF page ${initialPage}\"]`)?.scrollIntoView({ block: 'start' }));
   }, [document, initialPage]);
-  if (error) return <main class="panel note-panel"><header class="screen-header"><button class="back-button" onClick={onBack} aria-label="Back">‹</button><h1>{title}</h1></header><FileLocation path={path} /><p role="alert" class="error">Could not open PDF: {title}</p></main>;
+  if (error) return <main class="panel note-panel"><header class="screen-header"><button class="back-button" onClick={onBack} aria-label="Back">‹</button><HomeButton /><h1>{title}</h1></header><FileLocation path={path} /><p role="alert" class="error">Could not open PDF: {title}</p></main>;
   if (!document) return <main class="panel loading-panel"><p>Opening PDF…</p></main>;
   return <main class="panel pdf-panel">
-    <header class="screen-header pdf-header"><button class="back-button" onClick={onBack} aria-label="Back">‹</button><h1>{title}</h1></header><FileLocation path={path} />
+    <header class="screen-header pdf-header"><button class="back-button" onClick={onBack} aria-label="Back">‹</button><HomeButton /><h1>{title}</h1></header><FileLocation path={path} />
     <div class="pdf-controls"><button onClick={() => setZoom(value => Math.max(0.6, value - 0.2))} aria-label="Zoom out">−</button><span>{Math.round(zoom * 100)}%</span><button onClick={() => setZoom(value => Math.min(2.4, value + 0.2))} aria-label="Zoom in">+</button></div>
     <div class="pdf-pages">{Array.from({ length: document.numPages }, (_, index) => <PdfPage key={index + 1} document={document} pageNumber={index + 1} zoom={zoom} initiallyVisible={initialPage === index + 1} />)}</div>
   </main>;
