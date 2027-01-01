@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { type NoteFile } from '../files/file-list';
 import { RepositoryFileList, useRepositoryFileList } from '../files/repository-file-list';
 import { readRoute, routeTo, type Route } from '../routes/router';
+import { goBack, observeScrollPositions } from '../routes/scroll';
 import { readSettings, type SavedSettings } from '../session/settings';
 import { FolderScreen } from './folder';
 import { NoteScreen } from './note';
@@ -16,7 +17,7 @@ function RouteScreen({ settings, route }: RouteProps) {
   const { files } = useRepositoryFileList();
   if (route.screen === 'note') {
     const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
-    return <NoteScreen key={route.path} settings={settings} files={files} path={route.path} onBack={() => routeTo('folder', parent)} />;
+    return <NoteScreen key={route.path} settings={settings} files={files} path={route.path} onBack={() => goBack(() => routeTo('folder', parent))} />;
   }
   const path = route.screen === 'folder' ? route.path : '';
   return <FolderScreen files={files} path={path} onOpen={(nextPath, isFolder) => routeTo(isFolder ? 'folder' : 'note', nextPath)} onBack={nextPath => routeTo('folder', nextPath)} />;
@@ -26,6 +27,8 @@ export function AppShell() {
   const [settings, setSettings] = useState<SavedSettings | null>(readSettings);
   const [initialFiles, setInitialFiles] = useState<NoteFile[] | null>(null);
   const [route, setRoute] = useState(readRoute);
+
+  useEffect(() => observeScrollPositions(), []);
 
   useEffect(() => {
     const update = () => setRoute(readRoute());
