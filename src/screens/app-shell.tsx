@@ -47,6 +47,7 @@ export function AppShell() {
     routeTo('folder');
   }
 
+
   if (!settings) return <SessionScreen initialRepo="" initialToken="" onConnected={connected} />;
   if (route.screen === 'setup') {
     routeTo('folder');
