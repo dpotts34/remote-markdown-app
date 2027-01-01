@@ -33,6 +33,8 @@ interface RenderedContent {
   path: string;
   source: string;
   content: string;
+  files: NoteFile[];
+  version: number;
 }
 
 export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: Props) {
@@ -45,6 +47,7 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
   const article = useRef<HTMLElement>(null);
   const latestFiles = useRef(files);
   const renderVersion = useRef(0);
+  const scrollRestoreKey = useRef('');
   latestFiles.current = files;
   const title = path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');
   const source = state.status === 'ready' ? (state.draft?.text ?? state.text) : '';
@@ -98,7 +101,7 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
   }, [settings, path]);
 
   useEffect(() => {
-    if (state.status !== 'ready' || editing) return;
+    if (state.status !== 'ready' || editing || (rendered?.path === path && rendered.source === displayText && rendered.files === files)) return;
     const version = ++renderVersion.current;
     let active = true;
     const markdown = path.toLowerCase().endsWith('.md') || path.toLowerCase().endsWith('.markdown');
@@ -106,26 +109,37 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
       ? renderMarkdownAsync(displayText, files, path, [mathEnricher, diagramEnricher])
       : Promise.resolve(renderPlainText(displayText));
     void content.then(html => {
-      if (active && version === renderVersion.current) setRendered({ path, source: displayText, content: html });
+      if (active && version === renderVersion.current) setRendered({ path, source: displayText, content: html, files, version });
     });
     return () => {
       active = false;
       if (version === renderVersion.current) renderVersion.current += 1;
     };
-  }, [editing, path, files, state.status, displayText]);
+  }, [editing, path, files, state.status, displayText, rendered]);
 
   useEffect(() => {
     if (editing || rendered?.path !== path) return;
     for (const checkbox of article.current?.querySelectorAll<HTMLInputElement>('input[type="checkbox"][data-source-line]') ?? []) {
       if (checkbox.dataset.embedded === 'true' || checkbox.closest('.embedded-note-body')) continue;
+      if (!checkbox.parentElement?.classList.contains('task-checkbox-target')) {
+        const target = document.createElement('span');
+        target.className = 'task-checkbox-target';
+        checkbox.before(target);
+        target.append(checkbox);
+      }
       checkbox.disabled = false;
     }
   }, [editing, path, rendered]);
 
   function onArticleClick(event: MouseEvent) {
-    const checkbox = event.target;
-    if (!(checkbox instanceof HTMLInputElement) || checkbox.type !== 'checkbox') return;
-    if (checkbox.dataset.embedded === 'true' || checkbox.closest('.embedded-note-body')) return;
+    const target = event.target;
+    const checkbox = target instanceof HTMLInputElement
+      ? target
+      : target instanceof HTMLElement
+        ? target.closest('.task-checkbox-target')?.querySelector<HTMLInputElement>('input[type="checkbox"]') ?? null
+        : null;
+    if (!checkbox || checkbox.disabled || checkbox.dataset.embedded === 'true' || checkbox.closest('.embedded-note-body')) return;
+    if (target !== checkbox) checkbox.checked = !checkbox.checked;
     const sourceLine = Number(checkbox.dataset.sourceLine);
     const text = readDraft(settings.repo, path)?.text ?? displayText;
     const updated = Number.isInteger(sourceLine) && sourceLine > 0
@@ -133,13 +147,21 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
       : null;
     if (updated === null) {
       checkbox.checked = !checkbox.checked;
+      setMessage('This checkbox no longer matches the note text. Refresh and try again.');
       return;
     }
-    if (updated !== text) persist(updated);
+    if (updated !== text) {
+      persist(updated);
+      setRendered(current => current?.path === path ? { ...current, source: updated } : current);
+      setMessage('');
+    }
   }
 
   useEffect(() => {
     if (state.status !== 'ready' || editing || rendered?.path !== path || rendered.source !== displayText) return;
+    const key = JSON.stringify([path, rendered.version, heading ?? '']);
+    if (scrollRestoreKey.current === key) return;
+    scrollRestoreKey.current = key;
     if (!restoreScrollPosition() && heading) {
       const id = heading.startsWith('^') ? heading.slice(1) : headingId(heading);
       article.current?.querySelector<HTMLElement>(`#${CSS.escape(id)}`)?.scrollIntoView({ block: 'start' });
@@ -151,7 +173,7 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
     if (state.status !== 'ready') return;
     const latest = readDraft(settings.repo, path);
     const baseText = latest?.baseText.startsWith('\uFEFF') ? latest.baseText.slice(1) : latest?.baseText;
-    if (latest && latest.baseSha !== null && text === baseText) {
+    if (!saving && latest && latest.lastSentHash === undefined && latest.baseSha !== null && latest.baseSha === latest.sha && text === baseText) {
       const removed = removeDraft(settings.repo, path);
       setStorageError(!removed);
       setState({ ...state, draft: removed ? null : latest });
@@ -215,12 +237,12 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
   if (state.status === 'unsupported') return <main class="panel note-panel"><p role="alert" class="error">This file can't be shown as text.</p><button onClick={onBack}>Back</button></main>;
   if (state.status === 'error') return <main class="panel note-panel"><p role="alert" class="error">{state.message}</p><button onClick={onBack}>Back</button></main>;
 
-  return <main class="panel note-panel">
+  return <main class={`panel note-panel${!editing && state.draft ? ' has-tick-save-bar' : ''}`}>
     <header class="screen-header note-header">
       <button class="back-button" onClick={onBack} aria-label="Back">‹</button>
       <h1>{title}</h1>
     </header>
-    {!editing && (state.message || state.draft) && <p role="status" class="draft-indicator">{state.message || 'This note has an unsaved draft.'}</p>}
+    {!editing && (message || state.message || state.draft) && <p role="status" class="draft-indicator">{message || state.message || 'This note has an unsaved draft.'}</p>}
     {editing ? <>
       <label class="editor-label" for="note-text">Note text</label>
       <div class="edit-actions">
@@ -235,11 +257,11 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
       <div class="note-actions">
         <button onClick={() => { setEditing(true); setMessage(''); }} disabled={saving}>Edit</button>
         {state.draft && <button class="secondary-button" onClick={discard}>Discard draft</button>}
-        {state.draft && <button class="secondary-button" onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>}
       </div>
-      {rendered?.path === path
-        ? <article ref={article} class="markdown-body" onClick={onArticleClick} dangerouslySetInnerHTML={{ __html: rendered.content }} />
+      {rendered?.path === path && rendered.source === displayText
+        ? <article key={rendered.version} ref={article} class="markdown-body" onClick={onArticleClick} dangerouslySetInnerHTML={{ __html: rendered.content }} />
         : <p role="status">Rendering note…</p>}
+      {state.draft && <div class="tick-save-bar"><button onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button></div>}
     </>}
   </main>;
 }
