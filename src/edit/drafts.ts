@@ -10,7 +10,7 @@ export interface NoteDraft {
 const memoryDrafts = new Map<string, NoteDraft>();
 
 function key(repo: string, path: string): string {
-  return `remote-markdown-draft:${encodeURIComponent(repo)}:${path}`;
+  return `remote-markdown-draft:${encodeURIComponent(repo)}:${encodeURIComponent(path)}`;
 }
 
 function readStored(repo: string, path: string): Omit<NoteDraft, 'baseText'> | null {
@@ -109,7 +109,7 @@ export function restoreLineEndings(baseText: string, editedText: string): string
   const edited = splitLines(editedText);
   if (editedText === (bom ? baseText.slice(1) : baseText)) return baseText;
   const endings = new Set(base.map(line => line.ending).filter(Boolean));
-  if (endings.size <= 1) return bom + preserveCommonEndings(edited, [...endings][0] ?? '\\n');
+  if (endings.size <= 1) return bom + preserveCommonEndings(edited, [...endings][0] ?? '\n');
 
   let prefix = 0;
   while (prefix < base.length && prefix < edited.length && base[prefix].text === edited[prefix].text) prefix++;

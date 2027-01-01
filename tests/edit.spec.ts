@@ -64,6 +64,7 @@ test('base text is stored once and draft storage keys include the repository', a
 
 test('save and discard controls are above the editor and the viewport height is tracked', async ({ page }) => {
   const github = new StandInGitHub();
+  await page.emulateMedia({ colorScheme: 'light' });
   await openNote(page, github);
   await page.getByRole('button', { name: 'Edit' }).click();
   const layout = await page.evaluate(() => {
@@ -152,7 +153,7 @@ test('invalid UTF-8 is reported as not editable', async ({ page }) => {
   await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
   await page.getByRole('button', { name: 'Connect repository' }).click();
   await page.getByRole('link', { name: 'invalid.txt', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText(/not valid UTF-8/i);
+  await expect(page.getByRole('alert')).toContainText(/can't be shown as text/i);
 });
 
 test('a lost save reply is recognized as committed on retry', async ({ page }) => {
@@ -176,9 +177,11 @@ test('typing during a save survives and a fast second tap does not create anothe
   await page.getByRole('button', { name: 'Edit' }).click();
   const editor = page.getByLabel('Note text');
   await editor.fill('first saved version');
-  github.delayNextSave(250);
+  github.delayNextSave(1_500);
   const saveButton = page.locator('.edit-actions button').first();
+  const pendingPut = page.waitForRequest(request => request.method() === 'PUT');
   const firstSave = saveButton.click();
+  await pendingPut;
   await expect(saveButton).toBeDisabled();
   await editor.fill('typed while saving');
   await firstSave;
@@ -194,7 +197,7 @@ test('plain text files are editable', async ({ page }) => {
   const github = new StandInGitHub();
   await openNote(page, github, 'Attachments/README.txt');
   await page.getByRole('button', { name: 'Edit' }).click();
-  await page.getByLabel('Note text').fill('# Plain text attachment\nChanged.');
+  await page.getByLabel('Note text').fill('# Plain text attachment' + String.fromCharCode(10) + 'Changed.');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Changed.')).toBeVisible();
   expect(github.files.get('Attachments/README.txt')).toBe('# Plain text attachment\nChanged.');
@@ -289,7 +292,7 @@ test('untouched lone carriage-return lines are preserved', async ({ page }) => {
 });
 
 test('a 10,000-line 660 KB edit completes within five seconds with uniform and mixed endings', async ({ page }) => {
-  const lines = Array.from({ length: 10_000 }, (_, index) => `line-${index}-${'x'.repeat(50)}`);
+  const lines = Array.from({ length: 10_000 }, (_, index) => `line-${index}-${'x'.repeat(60)}`);
   const source = lines.join(String.fromCharCode(10));
   const mixed = lines.map((line, index) => line + (index === lines.length - 1 ? '' : index % 2 ? String.fromCharCode(10) : String.fromCharCode(13, 10))).join('');
   const github = new StandInGitHub({ files: new Map([['large.md', source], ['mixed-large.md', mixed]]) });
