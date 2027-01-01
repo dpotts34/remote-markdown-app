@@ -18,12 +18,12 @@ export function headingAnchors(md: MarkdownIt): void {
       if (token.type !== 'paragraph_open' || !token.map) continue;
       const inline = state.tokens[index + 1];
       if (inline?.type !== 'inline') continue;
-      const match = /\\s+\\^(\\w[\\w-]*)\\s*$/.exec(inline.content);
+      const match = /\s+\^(\w[\w-]*)\s*$/.exec(inline.content);
       if (!match) continue;
       inline.content = inline.content.slice(0, match.index);
       inline.children = [];
       md.inline.parse(inline.content, md, state.env, inline.children);
-      token.attrSet('id', `^${match[1]}`);
+      token.attrSet('id', match[1]);
     }
   });
 }

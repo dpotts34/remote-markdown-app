@@ -3,6 +3,7 @@ import taskLists from 'markdown-it-task-lists';
 import DOMPurify from 'dompurify';
 import type { NoteFile } from '../files/file-list';
 import { wikilinks } from './wikilinks';
+import { embedPlaceholders } from './embed-placeholders';
 import { noteLinks } from './note-links';
 import { callouts } from './callouts';
 import { obsidianInline } from './obsidian-inline';
@@ -15,14 +16,9 @@ export interface MarkdownEnricher {
   enrich(tokens: Token[], markdown: MarkdownIt): Promise<void>;
 }
 
-export interface MarkdownEnricherLoader {
-  matchesSource(source: string): boolean;
-  load(): Promise<MarkdownEnricher>;
-}
-
 function createMarkdown(enrichers: MarkdownEnricher[] = []): MarkdownIt {
   const markdown = new MarkdownIt({ html: false, linkify: true, breaks: false }).use(taskLists, { enabled: false });
-  markdown.use(wikilinks).use(noteLinks).use(callouts).use(obsidianInline).use(headingAnchors).use(taskSourceLines);
+  markdown.use(embedPlaceholders).use(wikilinks).use(noteLinks).use(callouts).use(obsidianInline).use(headingAnchors).use(taskSourceLines);
   markdown.disable('image');
   markdown.validateLink = value => {
     const relative = value.startsWith('./') || value.startsWith('../');
@@ -76,11 +72,10 @@ export async function renderMarkdownAsync(
   source: string,
   files?: NoteFile[],
   currentPath?: string,
-  loaders: readonly MarkdownEnricherLoader[] = [],
+  enrichers: readonly MarkdownEnricher[] = [],
 ): Promise<string> {
   const document = propertiesBlock(source);
-  const enrichers = await Promise.all(loaders.filter(loader => loader.matchesSource(document.source)).map(loader => loader.load()));
-  const markdown = createMarkdown(enrichers);
+  const markdown = createMarkdown([...enrichers]);
   const environment = { files, currentPath, sourceLineOffset: document.lineOffset };
   const tokens = markdown.parse(document.source, environment);
   for (const enricher of enrichers) {
@@ -92,7 +87,7 @@ export async function renderMarkdownAsync(
 function sanitize(rendered: string): string {
   return DOMPurify.sanitize(rendered, {
     ALLOWED_TAGS: ['a', 'aside', 'blockquote', 'br', 'code', 'dd', 'del', 'details', 'div', 'dl', 'dt', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'input', 'li', 'mark', 'ol', 'p', 'pre', 's', 'strong', 'summary', 'table', 'tbody', 'td', 'th', 'thead', 'tr', 'ul', 'span', 'svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text', 'tspan', 'defs', 'clippath', 'math', 'mrow', 'mi', 'mn', 'mo', 'ms', 'mtext', 'mspace', 'msup', 'msub', 'msubsup', 'mfrac', 'msqrt', 'mroot', 'mstyle', 'mover', 'munder', 'munderover', 'mtable', 'mtr', 'mtd', 'semantics', 'annotation'],
-    ALLOWED_ATTR: ['href', 'target', 'rel', 'type', 'checked', 'disabled', 'class', 'id', 'open', 'data-source-line', 'xmlns', 'viewBox', 'd', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height', 'fill', 'stroke', 'stroke-width', 'points', 'transform', 'clip-path', 'role', 'aria-label', 'focusable', 'preserveAspectRatio', 'encoding'],
+    ALLOWED_ATTR: ['href', 'target', 'rel', 'type', 'checked', 'disabled', 'class', 'id', 'open', 'data-source-line', 'xmlns', 'viewBox', 'd', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height', 'fill', 'stroke', 'stroke-width', 'points', 'transform', 'clip-path', 'role', 'aria-label', 'aria-roledescription', 'focusable', 'preserveAspectRatio', 'encoding', 'stroke-linecap', 'text-anchor', 'data-id'],
     FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed'],
     FORBID_ATTR: ['style'],
   }).replace(/<input type=\"checkbox\"/g, '<input type=\"checkbox\" disabled');
