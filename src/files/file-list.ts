@@ -1,4 +1,4 @@
-import { getBranchHead, getCommit, getTree, type TreeEntry } from '../github/api';
+import { getBranchHead, getTree, type TreeEntry } from '../github/api';
 
 export interface NoteFile extends TreeEntry {
   name: string;
@@ -18,8 +18,7 @@ export async function loadFileList(owner: string, repo: string, branch: string, 
 }
 
 export async function loadFileListAtCommit(owner: string, repo: string, commitSha: string, token: string): Promise<LoadedFileList & { commitSha: string }> {
-  const commit = await getCommit(owner, repo, commitSha, token);
-  const result = await getTree(owner, repo, commit.tree.sha, token);
+  const result = await getTree(owner, repo, commitSha, token);
   return {
     commitSha,
     etag: null,

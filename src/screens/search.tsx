@@ -14,9 +14,14 @@ interface Props {
   onHiddenChange(showHidden: boolean): void;
   onQueryChange(query: string): void;
   onOpen(path: string, isFolder: boolean): void;
+  refreshing: boolean;
+  changed: boolean;
+  refreshError: string;
+  pullPrompt: string;
+  refresh(): void;
 }
 
-export function SearchScreen({ files, query, folder, showHidden, onHiddenChange, onQueryChange, onOpen }: Props) {
+export function SearchScreen({ files, query, folder, showHidden, onHiddenChange, onQueryChange, onOpen, refreshing, changed, refreshError, pullPrompt, refresh }: Props) {
   const [visibleCount, setVisibleCount] = useState(readVisibleRows);
   useLayoutEffect(() => {
     setVisibleCount(readVisibleRows());
@@ -52,6 +57,6 @@ export function SearchScreen({ files, query, folder, showHidden, onHiddenChange,
         })}>Show more results</button>}
       </>
       : <p class="empty-state">No matching notes.</p>
-      : <FolderScreen files={files} path={folder} showHidden={showHidden} onOpen={onOpen} onBack={path => routeTo('folder', path)} />}
+      : <FolderScreen files={files} path={folder} showHidden={showHidden} onOpen={onOpen} onBack={path => routeTo('folder', path)} refreshing={refreshing} changed={changed} refreshError={refreshError} pullPrompt={pullPrompt} refresh={refresh} />}
   </main>;
 }

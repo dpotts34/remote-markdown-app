@@ -9,6 +9,26 @@ async function enterRepo(page: Page, github: StandInGitHub) {
   await page.getByRole('button', { name: 'Connect repository' }).click();
   await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
 }
+test('loads the tree by the commit captured from the branch reference', async ({ page }) => {
+  const github = new StandInGitHub();
+  await enterRepo(page, github);
+  const treeRequests = github.requests.filter(request => request.path.includes('/git/trees/'));
+  expect(treeRequests.length).toBeGreaterThan(0);
+  expect(treeRequests.every(request => request.path.endsWith(`/${github.headCommitSha()}`))).toBeTruthy();
+});
+test('encodes each branch path segment separately', async ({ page }) => {
+  const github = new StandInGitHub();
+  await enterRepo(page, github);
+  await page.evaluate(() => {
+    const key = 'remote-markdown-settings';
+    const settings = JSON.parse(localStorage.getItem(key)!);
+    settings.branch = 'feature/refresh';
+    localStorage.setItem(key, JSON.stringify(settings));
+  });
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+  await expect.poll(() => github.requests.some(request => request.path.endsWith('/git/ref/heads/feature/refresh'))).toBeTruthy();
+});
 
 async function openNote(page: Page) {
   await page.getByRole('link', { name: 'Folder' }).click();
@@ -26,11 +46,24 @@ test('checks branch changes conditionally and shows them without replacing the c
   await openNote(page);
   github.changeFromElsewhere('Folder/Read me.md', '# Changed elsewhere');
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect(page.getByText('Changes available')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Changes available' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'A readable note' })).toBeVisible();
-  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.getByRole('button', { name: 'Changes available' }).click();
   await expect(page.getByRole('heading', { name: 'Changed elsewhere' })).toBeVisible();
   await expect(page.getByText('Changes available')).toHaveCount(0);
+});
+
+test('the folder change notice refreshes before the note is opened', async ({ page }) => {
+  const github = new StandInGitHub();
+  await enterRepo(page, github);
+  github.changeFromElsewhere('Folder/Read me.md', '# Folder refresh result');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByRole('button', { name: 'Changes available' })).toBeVisible();
+  await page.getByRole('button', { name: 'Changes available' }).click();
+  await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  await page.getByRole('link', { name: 'Folder' }).click();
+  await page.getByRole('link', { name: 'Read me' }).click();
+  await expect(page.getByRole('heading', { name: 'Folder refresh result' })).toBeVisible();
 });
 
 test('checks again when visible and on the minute, but stays quiet while hidden', async ({ page }) => {
@@ -115,7 +148,15 @@ test('pulling down at the top refreshes the open note', async ({ page }) => {
     };
     dispatchTouch('touchstart', [touch(24)], [touch(24)]);
     dispatchTouch('touchmove', [touch(130)], [touch(130)]);
-    dispatchTouch('touchend', [], [touch(130)]);
+  });
+  await expect(page.getByText('Release to refresh')).toBeVisible();
+  await page.evaluate(() => {
+    const event = new Event('touchend', { bubbles: true }) as TouchEvent;
+    Object.defineProperties(event, {
+      touches: { value: [] },
+      changedTouches: { value: [{ clientX: 100, clientY: 130 } as Touch] },
+    });
+    document.body.dispatchEvent(event);
   });
   await expect(page.getByRole('heading', { name: 'Refreshed by gesture' })).toBeVisible();
 });
@@ -163,10 +204,24 @@ test('a failed refresh keeps the current note on screen and can be retried', asy
   github.goOffline();
   await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(page.getByRole('heading', { name: 'A readable note' })).toBeVisible();
-  await expect(page.getByRole('status')).not.toBeEmpty();
+  await expect(page.locator('.refresh-error')).toContainText('offline');
   github.goOnline();
   await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(page.getByRole('heading', { name: 'New GitHub text' })).toBeVisible();
+});
+
+test('a failed refresh keeps a note draft safe and names the shared read failure', async ({ page }) => {
+  const github = new StandInGitHub();
+  await enterRepo(page, github);
+  await openNote(page);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Note text').fill('# Phone draft');
+  github.changeFromElsewhere('Folder/Read me.md', '# New remote version');
+  github.failNextBlobRead(500);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByLabel('Note text')).toHaveValue('# Phone draft');
+  await expect(page.getByText('GitHub is having a problem', { exact: false })).toBeVisible();
+  await expect(page.getByText('Your draft is safe on this device.', { exact: false })).toBeVisible();
 });
 
 test('a failed note read during refresh keeps content and does not claim the note is gone', async ({ page }) => {
@@ -177,7 +232,7 @@ test('a failed note read during refresh keeps content and does not claim the not
   github.failNextBlobRead(500);
   await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(page.getByRole('heading', { name: 'A readable note' })).toBeVisible();
-  await expect(page.getByText('Refresh failed', { exact: false })).toBeVisible();
+  await expect(page.getByText('GitHub is having a problem', { exact: false })).toBeVisible();
   await expect(page.getByText('no longer available on GitHub', { exact: false })).toHaveCount(0);
   await expect(page.getByText('draft', { exact: false })).toHaveCount(0);
 });

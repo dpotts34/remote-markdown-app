@@ -3,6 +3,7 @@ import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { loadFileList, type NoteFile } from './file-list';
 import { checkForChanges, type ChangeCheck } from './change-checker';
 import { usePullRefresh } from './pull-refresh';
+import { failureMessage } from '../session/failures';
 import type { SavedSettings } from '../session/settings';
 
 
@@ -12,6 +13,8 @@ interface SharedFileList {
   refreshVersion: number;
   refreshing: boolean;
   changed: boolean;
+  refreshError: string;
+  pullPrompt: string;
   refresh(): void;
   updateSha(path: string, sha: string, commit?: { sha: string; parentSha: string }): void;
 }
@@ -36,18 +39,26 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
   const known = useRef<ChangeCheck | null>(initialFiles ? { commitSha: initialFiles.commitSha, etag: initialFiles.etag } : null);
   const checking = useRef(false);
   const refreshingRef = useRef(false);
+  const currentSettingsRef = useRef(settings);
+  currentSettingsRef.current = settings;
+
+  function reload() {
+    setAttempt(value => value + 1);
+  }
 
   async function refresh() {
     if (refreshingRef.current) return;
     refreshingRef.current = true;
     setRefreshing(true);
-    const [owner, repo] = settings.repo.split('/');
+    const currentSettings = currentSettingsRef.current;
+    const [owner, repo] = currentSettings.repo.split('/');
     try {
       let commitAtRequest = known.current?.commitSha;
-      let result = await loadFileList(owner, repo, settings.branch, settings.token);
+      let result = await loadFileList(owner, repo, currentSettings.branch, currentSettings.token);
       while (known.current?.commitSha !== commitAtRequest) {
         commitAtRequest = known.current?.commitSha;
-        result = await loadFileList(owner, repo, settings.branch, settings.token);
+        const latestSettings = currentSettingsRef.current;
+        result = await loadFileList(owner, repo, latestSettings.branch, latestSettings.token);
       }
       setFiles(result.files);
       setTruncated(result.truncated);
@@ -56,21 +67,22 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
       setRefreshError('');
       setRefreshVersion(version => version + 1);
     } catch (error) {
-      setRefreshError('Refresh failed. Check your connection and try again.');
+      setRefreshError(failureMessage(error, 'list'));
     } finally {
       refreshingRef.current = false;
       setRefreshing(false);
     }
   }
 
-  usePullRefresh(refresh, files !== null);
+  const pullPrompt = usePullRefresh(refresh, files !== null);
 
   useEffect(() => {
     if (initialFiles && attempt === 0) return;
     let active = true;
     setFailed('');
     const [owner, repo] = settings.repo.split('/');
-    loadFileList(owner, repo, settings.branch, settings.token)
+    const { branch, token } = currentSettingsRef.current;
+    loadFileList(owner, repo, branch, token)
       .then(result => {
         if (active) {
           setFiles(result.files);
@@ -78,9 +90,19 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
           known.current = { commitSha: result.commitSha, etag: result.etag };
         }
       })
-      .catch(() => { if (active) setFailed('Could not load the file list. Check your connection and try again.'); });
+      .catch(error => { if (active) setFailed(failureMessage(error, 'list')); });
     return () => { active = false; };
-  }, [settings.repo, settings.branch, settings.token, initialFiles, attempt]);
+  }, [settings.repo, settings.branch, initialFiles, attempt]);
+
+  useEffect(() => {
+    if (!failed) return;
+    addEventListener('remote-markdown-online', reload);
+    addEventListener('online', reload);
+    return () => {
+      removeEventListener('remote-markdown-online', reload);
+      removeEventListener('online', reload);
+    };
+  }, [failed]);
 
   useEffect(() => {
     if (!files || !known.current) return;
@@ -91,7 +113,8 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
       try {
         const requested = known.current;
         if (!requested) return;
-        const result = await checkForChanges(settings.repo, settings.branch, settings.token, requested);
+        const latestSettings = currentSettingsRef.current;
+        const result = await checkForChanges(latestSettings.repo, latestSettings.branch, latestSettings.token, requested);
         if (active && result) {
           const current = known.current;
           if (current?.commitSha !== requested.commitSha) {
@@ -129,7 +152,7 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
   }
 
   const value: SharedFileList = {
-    files: files ?? [], truncated, refreshVersion, refreshing, changed, refresh, updateSha,
+    files: files ?? [], truncated, refreshVersion, refreshing, changed, refreshError, pullPrompt, refresh, updateSha,
   };
   if (failed) {
     return <>
@@ -141,15 +164,7 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
     </>;
   }
   if (!files) return <main class="panel loading-panel"><p>Loading your notes…</p></main>;
-  return <FileListContext.Provider value={value}>
-    <div class="refresh-bar">
-      {changed && <span role="status">Changes available</span>}
-      {refreshing && <span role="status">Refreshing…</span>}
-      {refreshError && <span role="status">{refreshError}</span>}
-      <button class="refresh-button" onClick={refresh} disabled={refreshing}>Refresh</button>
-    </div>
-    {children}
-  </FileListContext.Provider>;
+  return <FileListContext.Provider value={value}>{children}</FileListContext.Provider>;
 }
 
 export function useRepositoryFileList(): SharedFileList {

@@ -70,11 +70,22 @@ button:disabled { opacity: .65; cursor: wait; }
 .small-note { margin: 17px 0 0; }
 .home-hint { margin-top: 12px; }
 .offline-message { color: var(--text-muted); margin: 0 0 12px; }
+.sign-out-button { display: block; width: 100%; margin-top: 22px; background: var(--accent-soft); color: var(--link); }
+.reauth-panel { position: fixed; z-index: 20; inset: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); max-width: 620px; margin: auto; overflow-y: auto; box-shadow: 0 18px 70px rgb(0 0 0 / 35%); }
+.confirm-backdrop { position: fixed; z-index: 30; inset: 0; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / 48%); }
+.confirm-panel { width: min(100%, 620px); max-height: min(90dvh, 760px); overflow-y: auto; }
+.confirm-panel button { display: block; width: 100%; margin-top: 10px; }
+.signout-drafts { padding-left: 1.35rem; overflow-wrap: anywhere; }
 
 .retry-button { width: 100%; margin-top: 9px; background: var(--accent-soft); color: var(--link); }
 .error { color: var(--error-text); background: var(--error-surface); border: 1px solid var(--error-border); padding: 11px 12px; border-radius: 9px; }
 .browse-panel, .note-panel { margin: 10px 0; }
-.screen-header { display: flex; align-items: center; gap: 12px; }
+.screen-header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.refresh-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; }
+.refresh-button, .change-notice { min-height: 44px; padding: 6px 10px; font-size: .76rem; }
+.change-notice { background: var(--accent-soft); color: var(--link); }
+.pull-prompt { margin: 4px 0 10px; color: var(--text-muted); text-align: center; font-size: .82rem; }
+.refresh-error { margin: 4px 0 12px; color: var(--error-text); font-size: .86rem; }
 .screen-header h1 { margin: 3px 0 0; }
 .back-button { width: 44px; min-width: 44px; padding: 0; border-radius: 50%; background: var(--accent-soft); color: var(--link); font-size: 2rem; line-height: 1; }
 .breadcrumbs { overflow-wrap: anywhere; margin: 20px 0 12px; color: var(--text-subtle); font-size: .9rem; }
@@ -86,7 +97,7 @@ button:disabled { opacity: .65; cursor: wait; }
 .chevron { margin-left: auto; color: var(--text-subtle); font-size: 1.35rem; }
 .empty-state { padding: 18px 0; color: var(--text-subtle); }
 .note-header { align-items: flex-start; margin-bottom: 20px; }
-.note-header h1 { overflow-wrap: anywhere; font-size: clamp(1.5rem, 6vw, 2rem); }
+.note-header h1 { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: clamp(1.5rem, 6vw, 2rem); }
 .note-actions, .edit-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 18px; }
 .edit-actions { position: relative; z-index: 1; padding: 8px 0; background: var(--surface); }
 .secondary-button { background: var(--accent-soft); color: var(--link); }

@@ -10,6 +10,7 @@ import { renderPlainText } from '../markdown/plain-text';
 import { renderMarkdownAsync } from '../markdown/render';
 import { finishScrollRestore, restoreScrollPosition } from '../routes/scroll';
 import { NotTextError } from '../files/text-content';
+import { failureMessage } from '../session/failures';
 import type { SavedSettings } from '../session/settings';
 
 interface Props {
@@ -21,6 +22,12 @@ interface Props {
   onBack(): void;
   onOpen(path: string): void;
   onSaved(path: string, sha: string, commit?: { sha: string; parentSha: string }): void;
+  retrySignal: number;
+  refreshing: boolean;
+  changed: boolean;
+  refreshError: string;
+  pullPrompt: string;
+  refresh(): void;
 }
 
 type State =
@@ -36,7 +43,7 @@ interface RenderedContent {
   content: string;
 }
 
-export function NoteScreen({ settings, files, path, refreshVersion, heading, onBack, onOpen, onSaved }: Props) {
+export function NoteScreen({ settings, files, path, refreshVersion, heading, onBack, onOpen, onSaved, retrySignal, refreshing, changed, refreshError, pullPrompt, refresh }: Props) {
   const [state, setState] = useState<State>({ path, status: 'loading' });
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -66,6 +73,7 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
   }, [editing]);
 
   useEffect(() => {
+    if (state.path === path && state.status === 'ready') return;
     let active = true;
     setState({ path, status: 'loading' });
     const [owner, repo] = settings.repo.split('/');
@@ -88,15 +96,15 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
           const missing = error instanceof GitHubError && error.status === 404;
           setState({ path, status: 'ready', text: draft.baseText, sha: draft.sha, draft, message: missing
             ? 'This note is no longer available on GitHub. Your draft is safe on this device.'
-            : 'Could not load the latest note. Your draft is safe on this device.' });
+            : `${failureMessage(error, 'read')} Your draft is safe on this device.` });
         } else if (error instanceof NotTextError) setState({ path, status: 'unsupported' });
         else if (error instanceof GitHubError && error.status === 404) setState({ path, status: 'missing' });
-        else setState({ path, status: 'error', message: 'This note could not be opened. Check your connection and access token.' });
+        else setState({ path, status: 'error', message: failureMessage(error, 'read') });
       }
     }
     void openNote();
     return () => { active = false; };
-  }, [settings, path]);
+  }, [settings.repo, path, retrySignal]);
 
   useEffect(() => {
     if (refreshVersion === 0 || state.status !== 'ready') return;
@@ -125,10 +133,12 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
     }).catch(error => {
       if (!active) return;
       const missing = error instanceof GitHubError && error.status === 404;
+      const latestDraft = readDraft(settings.repo, path);
+      const message = missing
+        ? latestDraft ? 'This note is no longer available on GitHub. Your draft is safe on this device.' : 'This note is no longer available on GitHub.'
+        : `${failureMessage(error, 'read')}${latestDraft ? ' Your draft is safe on this device.' : ''}`;
       setState(current => current.status === 'ready' && current.path === path
-        ? { ...current, message: missing
-          ? draft ? 'This note is no longer available on GitHub. Your draft is safe on this device.' : 'This note is no longer available on GitHub.'
-          : draft ? 'Refresh failed. Your draft is safe on this device.' : 'Refresh failed. Check your connection and try again.' }
+        ? { ...current, draft: latestDraft, message }
         : current);
     });
     return () => { active = false; };
@@ -201,9 +211,9 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
       setMessage('No changes to save.');
     } else if (result.type === 'conflict') setMessage('This note changed on GitHub since your draft began. Your draft is safe; combining changes is not available here yet.');
     else if (result.type === 'deleted') setMessage('This note was deleted on GitHub. Your draft is safe on this device.');
-    else if (result.type === 'permission') setMessage('GitHub refused this save. Check that your token has Contents write access. Your draft is safe.');
+    else if (result.type === 'permission') setMessage('This token cannot save changes. Check that it has Contents write access. Your draft is safe.');
     else if (result.type === 'rejected') setMessage('GitHub rejected this save. Your draft is safe; check the file and try again.');
-    else setMessage('Could not save. Check your connection and try again. Your draft is safe.');
+    else setMessage(failureMessage(result.type === 'failed' ? result.error : null, 'save'));
     setSaving(false);
   }
 
@@ -225,7 +235,13 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
     <header class="screen-header note-header">
       <button class="back-button" onClick={onBack} aria-label="Back">‹</button>
       <h1>{title}</h1>
+      <div class="refresh-controls">
+        {changed && <button type="button" class="change-notice" onClick={refresh}>Changes available</button>}
+        <button type="button" class="refresh-button" onClick={refresh} disabled={refreshing}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
+      </div>
     </header>
+    {pullPrompt && <p role="status" class="pull-prompt">{pullPrompt}</p>}
+    {refreshError && <p role="status" class="refresh-error">{refreshError}</p>}
     {!editing && (state.message || state.draft) && <p role="status" class="draft-indicator">{state.message || 'This note has an unsaved draft.'}</p>}
     {!editing && state.status === 'ready' && state.relocatedPath && <button class="secondary-button" onClick={() => onOpen(state.relocatedPath!)}>Open moved note</button>}
     {editing ? <>

@@ -8,7 +8,7 @@ export type SaveResult =
   | { type: 'deleted' }
   | { type: 'permission' }
   | { type: 'rejected' }
-  | { type: 'failed' };
+  | { type: 'failed'; error?: unknown };
 
 export type UpdateFileSha = (path: string, sha: string, commit?: { sha: string; parentSha: string }) => void;
 
@@ -72,8 +72,8 @@ async function performSave(draft: NoteDraft, token: string, updateFileSha: Updat
       }
     } catch (error) {
       if (error instanceof GitHubError && error.status === 404) return { type: 'deleted' };
-      if (error instanceof GitHubError && error.status === 403) return { type: 'permission' };
-      if (!(error instanceof GitHubError)) return { type: 'failed' };
+      if (error instanceof GitHubError && error.kind === 'forbidden') return { type: 'permission' };
+      return { type: 'failed', error };
     }
   }
   const sentHash = await hashText(serialized);
@@ -86,8 +86,8 @@ async function performSave(draft: NoteDraft, token: string, updateFileSha: Updat
       ? { sha: commit.sha, parentSha: commit.parents[0].sha }
       : undefined);
   } catch (error) {
-    if (error instanceof GitHubError && error.status === 403) return { type: 'permission' };
-    if (!(error instanceof GitHubError) || ![404, 409, 422].includes(error.status)) return { type: 'failed' };
+    if (error instanceof GitHubError && error.kind === 'forbidden') return { type: 'permission' };
+    if (!(error instanceof GitHubError) || ![404, 409, 422].includes(error.status)) return { type: 'failed', error };
     try {
       const current = await getFile(owner, repo, working.path, token);
       if (current.text === serialized) return saved(working, current.text, current.sha, working.text, updateFileSha);
@@ -106,8 +106,8 @@ async function performSave(draft: NoteDraft, token: string, updateFileSha: Updat
       return { type: 'permission' };
     } catch (readError) {
       if (readError instanceof GitHubError && readError.status === 404) return { type: 'deleted' };
-      if (readError instanceof GitHubError && readError.status === 403) return { type: 'permission' };
-      return { type: 'failed' };
+      if (readError instanceof GitHubError && readError.kind === 'forbidden') return { type: 'permission' };
+      return { type: 'failed', error: readError };
     }
   }
 }

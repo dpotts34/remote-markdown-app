@@ -115,6 +115,9 @@ export class StandInGitHub {
   private writesDenied = false;
   private rejectNextSaveValue = false;
   private readonly commitParents = new Map<string, string[]>();
+  private tokenExpired = false;
+  private nextLimit: { kind: 'hourly' | 'short'; seconds: number } | null = null;
+  private neverReplyAfterSave = false;
   private readonly truncated: boolean;
 
 
@@ -131,6 +134,9 @@ export class StandInGitHub {
 
   goOnline(): void {
     this.offline = false;
+  }
+  headCommitSha(): string {
+    return treeFor(this.files).commitSha;
   }
 
   changeFromElsewhere(path: string, content: string): void {
@@ -158,6 +164,22 @@ export class StandInGitHub {
 
   loseNextSaveReply(): void {
     this.loseSaveReply = true;
+  }
+
+  expireToken(): void {
+    this.tokenExpired = true;
+  }
+
+  restoreToken(): void {
+    this.tokenExpired = false;
+  }
+
+  limitNextRequest(kind: 'hourly' | 'short', seconds: number): void {
+    this.nextLimit = { kind, seconds };
+  }
+
+  neverReplyToNextSave(): void {
+    this.neverReplyAfterSave = true;
   }
 
   denyWrites(): void {
@@ -228,11 +250,26 @@ export class StandInGitHub {
     const headers = request.headers();
     const fulfill = (options: Parameters<Route['fulfill']>[0] = {}) => route.fulfill({
       ...options,
-      headers: { ...(options?.headers as Record<string, string> | undefined), 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'ETag, X-Stand-In-Not-Modified' },
+      headers: {
+        ...(options?.headers as Record<string, string> | undefined),
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Expose-Headers': 'ETag, X-Stand-In-Not-Modified, X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After',
+      },
     });
-    if (headers.authorization !== `Bearer ${this.token}`) {
+    if (this.tokenExpired || headers.authorization !== `Bearer ${this.token}`) {
       this.lastFailure = 'Bad credentials';
       await fulfill({ status: 401, json: { message: this.lastFailure } });
+      return;
+    }
+
+    if (this.nextLimit) {
+      const limit = this.nextLimit;
+      this.nextLimit = null;
+      const responseHeaders: Record<string, string> = limit.kind === 'hourly'
+        ? { 'X-RateLimit-Remaining': '0', 'X-RateLimit-Reset': String(Math.floor(Date.now() / 1000) + limit.seconds) }
+        : { 'Retry-After': String(limit.seconds) };
+      this.lastFailure = limit.kind === 'hourly' ? 'API rate limit exceeded' : 'You have exceeded a secondary rate limit.';
+      await fulfill({ status: limit.kind === 'hourly' ? 403 : 429, headers: responseHeaders, json: { message: this.lastFailure } });
       return;
     }
 
@@ -249,21 +286,25 @@ export class StandInGitHub {
       await fulfill({ json: { id: 1, full_name: this.repo, default_branch: 'main', private: true } });
       return;
     }
-    if (url.pathname === `${prefix}/git/trees/${tree.root.sha}` && url.searchParams.get('recursive') === '1') {
+    const treePrefix = `${prefix}/git/trees/`;
+    const requestedTreeSha = url.pathname.startsWith(treePrefix) ? url.pathname.slice(treePrefix.length) : '';
+    if ((requestedTreeSha === tree.root.sha || requestedTreeSha === tree.commitSha) && url.searchParams.get('recursive') === '1') {
       const delay = this.nextTreeDelay;
       this.nextTreeDelay = 0;
       if (delay > 0) await new Promise<void>(resolve => setTimeout(resolve, delay));
       await fulfill({ json: { sha: tree.root.sha, truncated: this.truncated, tree: tree.entries } });
       return;
     }
-    if (url.pathname === `${prefix}/git/ref/heads/main`) {
+    const branchRefPrefix = `${prefix}/git/ref/heads/`;
+    if (url.pathname.startsWith(branchRefPrefix)) {
+      const branch = url.pathname.slice(branchRefPrefix.length).split('/').map(decodeURIComponent).join('/');
       const etag = `\"${tree.commitSha}\"`;
       if (headers['if-none-match'] === etag) {
         requestRecord.status = 304;
         await fulfill({ headers: { ETag: etag, 'X-Stand-In-Not-Modified': '1' }, body: '' });
         return;
       }
-      await fulfill({ headers: { ETag: etag }, json: { ref: 'refs/heads/main', object: { sha: tree.commitSha, type: 'commit' } } });
+      await fulfill({ headers: { ETag: etag }, json: { ref: `refs/heads/${branch}`, object: { sha: tree.commitSha, type: 'commit' } } });
       return;
     }
     const commitPrefix = `${prefix}/git/commits/`;
@@ -327,6 +368,7 @@ export class StandInGitHub {
         const delay = this.nextSaveDelay;
         this.nextSaveDelay = 0;
         if (delay > 0) await new Promise<void>(resolve => setTimeout(resolve, delay));
+        if (request.failure()) return;
         const currentSha = sha1('blob', blobBytes(content));
         if (body.sha !== currentSha) {
           this.lastFailure = 'sha does not match';
@@ -345,6 +387,11 @@ export class StandInGitHub {
         const parentSha = tree.commitSha;
         this.files.set(path, saved);
         this.commits.push({ path, message: body.message, content: saved });
+        if (this.neverReplyAfterSave) {
+          this.neverReplyAfterSave = false;
+          await new Promise<void>(() => {});
+          return;
+        }
         if (this.loseSaveReply) {
           this.loseSaveReply = false;
           await route.abort('failed');
