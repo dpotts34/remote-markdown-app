@@ -112,7 +112,7 @@ test('a lost reply can be retried after the user edits the draft', async ({ page
   github.loseNextSaveReply();
   github.failNextFileRead();
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('status')).toContainText('Could not save');
+  await expect(page.locator('p[role=status]').filter({ hasText: 'Could not save' })).toBeVisible();
   await page.getByLabel('Note text').fill('edited after reply');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('link', { name: 'Retry after reply' })).toBeVisible();

@@ -1,6 +1,6 @@
 import { getFile, GitHubError, putFile } from '../github/api';
 import { hashText, readDraft, removeDraft, restoreLineEndings, updateDraft, type NoteDraft } from './drafts';
-import { runExclusiveSave, saveDraft, saveDraftWhileLocked } from './save';
+import { runExclusiveSave, saveDraft, saveDraftWhileLocked, type SaveResult } from './save';
 
 export function titleProblem(title: string): string {
   if (!title.trim()) return 'Enter a title.';
@@ -18,10 +18,22 @@ export function createDraft(repo: string, path: string): NoteDraft {
   return { repo, path, text: '', baseText: '', baseSha: null, sha: '' };
 }
 
-export type CreateSaveResult = 'saved' | 'conflict' | 'failed';
+export type CreateSaveResult =
+  | { type: 'saved' }
+  | { type: 'conflict' }
+  | { type: 'failed'; error: unknown };
 
 export interface SaveNewDraftOptions {
   fromDeleted?: boolean;
+}
+
+function saveResult(result: SaveResult): CreateSaveResult {
+  if (result.type === 'saved' || result.type === 'unchanged') return { type: 'saved' };
+  if (result.type === 'conflict') return { type: 'conflict' };
+  if (result.type === 'failed') return { type: 'failed', error: result.error };
+  if (result.type === 'permission') return { type: 'failed', error: new GitHubError(403, '', 'forbidden') };
+  if (result.type === 'deleted') return { type: 'failed', error: new GitHubError(404, '', 'not-found') };
+  return { type: 'failed', error: new GitHubError(422, '', 'other') };
 }
 
 export function saveNewDraft(
@@ -30,10 +42,7 @@ export function saveNewDraft(
   addFile: (path: string, sha: string) => void,
   options: SaveNewDraftOptions = {},
 ): Promise<CreateSaveResult> {
-  if (draft.baseSha !== null && !options.fromDeleted) {
-    return saveDraft(draft, token, addFile).then(result =>
-      result.type === 'saved' || result.type === 'unchanged' ? 'saved' : result.type === 'conflict' ? 'conflict' : 'failed');
-  }
+  if (draft.baseSha !== null && !options.fromDeleted) return saveDraft(draft, token, addFile).then(saveResult);
   return runExclusiveSave(draft.repo, draft.path, () => performCreateSave(draft, token, addFile, options));
 }
 
@@ -58,13 +67,12 @@ async function performCreateSave(
           sha: current.sha,
           lastSentHash: undefined,
         });
-        if (!rebased) return 'failed';
-        const result = await saveDraftWhileLocked(rebased, token, addFile);
-        return result.type === 'saved' || result.type === 'unchanged' ? 'saved' : result.type === 'conflict' ? 'conflict' : 'failed';
+        if (!rebased) return { type: 'failed', error: new Error('Could not read the current draft.') };
+        return saveResult(await saveDraftWhileLocked(rebased, token, addFile));
       }
-      return 'conflict';
+      return { type: 'conflict' };
     } catch (error) {
-      if (!(error instanceof GitHubError && error.status === 404)) return 'failed';
+      if (!(error instanceof GitHubError && error.kind === 'not-found')) return { type: 'failed', error };
     }
   }
 
@@ -74,18 +82,20 @@ async function performCreateSave(
   try {
     sha = (await putFile(owner, repo, working.path, token, null, sentText)).content.sha;
   } catch (error) {
-    if (error instanceof GitHubError && ![409, 422].includes(error.status)) return 'failed';
+    if (error instanceof GitHubError && ['unauthorized', 'forbidden', 'not-found', 'hourly-limit', 'short-limit', 'server'].includes(error.kind)) {
+      return { type: 'failed', error };
+    }
     try {
       const current = await getFile(owner, repo, working.path, token);
-      if (current.text !== sentText) return error instanceof GitHubError ? 'conflict' : 'failed';
+      if (current.text !== sentText) return error instanceof GitHubError ? { type: 'conflict' } : { type: 'failed', error };
       sha = current.sha;
-    } catch {
-      return 'failed';
+    } catch (readError) {
+      return { type: 'failed', error: readError };
     }
   }
   addFile(working.path, sha);
   const currentDraft = readDraft(working.repo, working.path);
   if (currentDraft?.text === editorText) removeDraft(working.repo, working.path);
   else if (currentDraft) updateDraft(working.repo, working.path, { baseText: sentText, baseSha: sha, sha, lastSentHash: undefined });
-  return 'saved';
+  return { type: 'saved' };
 }

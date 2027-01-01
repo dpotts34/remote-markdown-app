@@ -112,6 +112,9 @@ export class StandInGitHub {
   private loseSaveReply = false;
   private writesDenied = false;
   private rejectNextSaveValue = false;
+  private tokenExpired = false;
+  private nextLimit: { kind: 'hourly' | 'short'; seconds: number } | null = null;
+  private neverReplyAfterSave = false;
   private readonly truncated: boolean;
 
   constructor(options: Options = {}) {
@@ -151,6 +154,22 @@ export class StandInGitHub {
 
   loseNextSaveReply(): void {
     this.loseSaveReply = true;
+  }
+
+  expireToken(): void {
+    this.tokenExpired = true;
+  }
+
+  restoreToken(): void {
+    this.tokenExpired = false;
+  }
+
+  limitNextRequest(kind: 'hourly' | 'short', seconds: number): void {
+    this.nextLimit = { kind, seconds };
+  }
+
+  neverReplyToNextSave(): void {
+    this.neverReplyAfterSave = true;
   }
 
   denyWrites(): void {
@@ -214,11 +233,26 @@ export class StandInGitHub {
     const headers = request.headers();
     const fulfill = (options: Parameters<Route['fulfill']>[0] = {}) => route.fulfill({
       ...options,
-      headers: { ...(options?.headers as Record<string, string> | undefined), 'Access-Control-Allow-Origin': '*' },
+      headers: {
+        ...(options?.headers as Record<string, string> | undefined),
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Expose-Headers': 'X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After',
+      },
     });
-    if (headers.authorization !== `Bearer ${this.token}`) {
+    if (this.tokenExpired || headers.authorization !== `Bearer ${this.token}`) {
       this.lastFailure = 'Bad credentials';
       await fulfill({ status: 401, json: { message: this.lastFailure } });
+      return;
+    }
+
+    if (this.nextLimit) {
+      const limit = this.nextLimit;
+      this.nextLimit = null;
+      const responseHeaders: Record<string, string> = limit.kind === 'hourly'
+        ? { 'X-RateLimit-Remaining': '0', 'X-RateLimit-Reset': String(Math.floor(Date.now() / 1000) + limit.seconds) }
+        : { 'Retry-After': String(limit.seconds) };
+      this.lastFailure = limit.kind === 'hourly' ? 'API rate limit exceeded' : 'You have exceeded a secondary rate limit.';
+      await fulfill({ status: limit.kind === 'hourly' ? 403 : 429, headers: responseHeaders, json: { message: this.lastFailure } });
       return;
     }
 
@@ -304,6 +338,7 @@ export class StandInGitHub {
           await fulfill({ status: 422, json: { message: this.lastFailure, errors: [{ resource: 'Repository', code: 'already_exists', field: 'path' }] } });
           return;
         }
+        if (request.failure()) return;
         const currentSha = currentContent === undefined ? undefined : sha1('blob', blobBytes(currentContent));
         if (body.sha !== undefined && body.sha !== currentSha) {
           this.lastFailure = 'sha does not match';
@@ -321,6 +356,11 @@ export class StandInGitHub {
         }
         this.files.set(path, saved);
         this.commits.push({ path, message: body.message, content: saved });
+        if (this.neverReplyAfterSave) {
+          this.neverReplyAfterSave = false;
+          await new Promise<void>(() => {});
+          return;
+        }
         if (this.loseSaveReply) {
           this.loseSaveReply = false;
           await route.abort('failed');

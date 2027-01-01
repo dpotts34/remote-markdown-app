@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import type { NoteFile } from '../files/file-list';
 import { createDraft, saveNewDraft, titleProblem, type CreateSaveResult } from '../edit/create-note';
 import { readDraft, writeDraft } from '../edit/drafts';
+import { failureMessage } from '../session/failures';
 import type { SavedSettings } from '../session/settings';
 
 interface Props {
@@ -63,20 +64,19 @@ export function CreateNoteScreen({ settings, files, folder: initialFolder, title
     let result: CreateSaveResult;
     try {
       result = await saveNewDraft(draft, settings.token, onSaved);
-    } catch {
-      setMessage('Could not prepare this save. Your draft is safe.');
+    } catch (error) {
+      setMessage(failureMessage(error, 'save'));
       setSaving(false);
       return;
     }
-    if (result === 'saved') {
+    if (result.type === 'saved') {
       const latest = readDraft(settings.repo, draftPath);
       setMessage(latest ? 'Saved. Newer edits are still a draft.' : 'Saved.');
       if (!latest) onBack();
-    } else if (result === 'conflict') {
+    } else if (result.type === 'conflict') {
       setConflicted(true);
       setMessage('That path was created elsewhere. Your draft is safe; choose another name.');
-    }
-    else setMessage('Could not save. Your draft is safe; check your connection and try again.');
+    } else setMessage(failureMessage(result.error, 'save'));
     setSaving(false);
   }
 
