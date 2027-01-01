@@ -1,3 +1,4 @@
+import MarkdownIt, { type Token } from 'markdown-it';
 import type { NoteFile } from '../files/file-list';
 import { getAttachment, getBlob } from '../github/api';
 import { diagramEnricher } from '../markdown/diagram-enricher';
@@ -13,13 +14,15 @@ interface Options {
   files: NoteFile[];
   currentPath: string;
   cache: Map<string, Promise<Blob>>;
+  urls: Map<string, string>;
   noteCache: Map<string, Promise<string>>;
 }
 
 const MAX_EMBED_DEPTH = 4;
+const sectionParser = new MarkdownIt({ html: false });
 
 export function observeAttachments(root: HTMLElement, options: Options): () => void {
-  const urls = new Set<string>();
+  const filesByPath = new Map(options.files.filter(item => item.type === 'blob').map(file => [file.path, file]));
   let active = true;
   const observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
@@ -41,7 +44,7 @@ export function observeAttachments(root: HTMLElement, options: Options): () => v
 
   async function loadImage(image: HTMLImageElement) {
     const path = image.dataset.attachmentPath;
-    const file = options.files.find(item => item.type === 'blob' && item.path === path);
+    const file = path ? filesByPath.get(path) : undefined;
     if (!file) return;
     let blob = options.cache.get(file.sha);
     if (!blob) {
@@ -51,8 +54,18 @@ export function observeAttachments(root: HTMLElement, options: Options): () => v
     try {
       const content = await blob;
       if (!active) return;
-      const url = URL.createObjectURL(content);
-      urls.add(url);
+      let url = options.urls.get(file.sha);
+      if (!url) {
+        url = URL.createObjectURL(content);
+        options.urls.set(file.sha, url);
+      }
+      const topBeforeLoad = image.getBoundingClientRect().top;
+      image.addEventListener('load', () => {
+        if (topBeforeLoad < 0) {
+          const shift = image.getBoundingClientRect().top - topBeforeLoad;
+          if (shift) window.scrollBy(0, shift);
+        }
+      }, { once: true });
       image.src = url;
     } catch {
       if (active) image.replaceWith(document.createTextNode(`Could not load attachment: ${file.name}`));
@@ -62,8 +75,8 @@ export function observeAttachments(root: HTMLElement, options: Options): () => v
   async function loadEmbeddedNote(embed: HTMLElement, chain: string[], depth: number) {
     const path = embed.dataset.embedPath ?? '';
     const title = embed.dataset.embedTitle ?? path;
-    const file = options.files.find(item => item.type === 'blob' && item.path === path && item.path.toLowerCase().endsWith('.md'));
-    if (!file) {
+    const file = path ? filesByPath.get(path) : undefined;
+    if (!file || !file.path.toLowerCase().endsWith('.md')) {
       embed.textContent = `Missing embedded note: ${title}`;
       return;
     }
@@ -83,13 +96,13 @@ export function observeAttachments(root: HTMLElement, options: Options): () => v
       }
       const markdown = await content;
       const section = selectSection(markdown, embed.dataset.embedHeading ?? '');
-      const html = await renderMarkdownAsync(section, options.files, file.path, [mathEnricher, diagramEnricher]);
+      const html = await renderMarkdownAsync(section, options.files, file.path, [mathEnricher, diagramEnricher], false);
       if (!active) return;
       embed.replaceChildren(link);
       const body = document.createElement('div');
       body.className = 'embedded-note-body';
       body.innerHTML = html;
-      body.querySelectorAll('input[type=\"checkbox\"]').forEach(checkbox => checkbox.setAttribute('data-embedded', 'true'));
+      body.querySelectorAll('input[type="checkbox"]').forEach(checkbox => checkbox.setAttribute('data-embedded', 'true'));
       embed.append(body);
       const nextChain = [...chain, file.path];
       body.querySelectorAll<HTMLElement>('.embedded-note-placeholder[data-embed-path]').forEach(nested => {
@@ -106,28 +119,56 @@ export function observeAttachments(root: HTMLElement, options: Options): () => v
   return () => {
     active = false;
     observer.disconnect();
-    for (const url of urls) URL.revokeObjectURL(url);
-    urls.clear();
   };
 }
 
 function selectSection(source: string, heading: string): string {
   if (!heading) return source;
+  const tokens = sectionParser.parse(source, {});
+  const lines = source.split(/\r?\n/);
   if (heading.startsWith('^')) {
     const block = heading.slice(1);
-    return source.split(/\r?\n/).find(line => line.trimEnd().endsWith(`^${block}`)) ?? source;
+    let targetLine = -1;
+    function search(items: Token[]) {
+      for (const token of items) {
+        if (token.type === 'inline' && token.content.trimEnd().endsWith(`^${block}`) && token.map) targetLine = token.map[0];
+        if (token.children) search(token.children);
+      }
+    }
+    search(tokens);
+    if (targetLine < 0) return `Block not found: ${block}`;
+    const mapped: Token[] = [];
+    function collect(items: Token[]) {
+      for (const token of items) {
+        if (token.map && token.map[0] <= targetLine && token.map[1] > targetLine) mapped.push(token);
+        if (token.children) collect(token.children);
+      }
+    }
+    collect(tokens);
+    const blockTokens = mapped.filter(token => ['list_item_open', 'blockquote_open', 'table_open', 'fence', 'code_block', 'paragraph_open'].includes(token.type));
+    const range = blockTokens.sort((left, right) => (left.map![1] - left.map![0]) - (right.map![1] - right.map![0]))[0]?.map;
+    if (!range) return `Block not found: ${block}`;
+    const selected = lines.slice(range[0], range[1]).join('\n');
+    return selected.replace(new RegExp(`\\s*\\^${escapeRegExp(block)}\\s*$`, 'm'), '');
   }
-  const lines = source.split(/\r?\n/);
   const requested = headingId(heading);
-  const start = lines.findIndex(line => {
-    const match = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
-    return match ? headingId(match[2]) === requested : false;
+  const headings: Array<{ index: number; level: number; start: number }> = [];
+  tokens.forEach((token, index) => {
+    if (token.type !== 'heading_open' || !token.map) return;
+    const inline = tokens[index + 1];
+    headings.push({ index, level: Number(token.tag.slice(1)), start: token.map[0] });
+    if (inline?.type === 'inline' && headingId(inline.content) === requested) headings[headings.length - 1].level *= -1;
   });
-  if (start < 0) return source;
-  const level = /^#+/.exec(lines[start])![0].length;
-  let end = start + 1;
-  while (end < lines.length && !new RegExp(`^#{1,${level}}\\s`).test(lines[end])) end += 1;
-  return lines.slice(start, end).join('\n');
+  const match = headings.findIndex(item => item.level < 0);
+  if (match < 0) return `Heading not found: ${heading}`;
+  const selected = headings[match];
+  const level = -selected.level;
+  const end = headings.slice(match + 1).find(item => item.level > 0 && item.level <= level)?.start ?? lines.length;
+  return lines.slice(selected.start, end).join('\n');
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function imageType(path: string): string {

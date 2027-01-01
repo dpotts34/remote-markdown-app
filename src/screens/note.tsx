@@ -44,8 +44,13 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
   const [rendered, setRendered] = useState<RenderedContent | null>(null);
   const article = useRef<HTMLElement>(null);
   const attachmentCache = useRef(new Map<string, Promise<Blob>>());
+  const attachmentUrls = useRef(new Map<string, string>());
   const noteCache = useRef(new Map<string, Promise<string>>());
   const latestFiles = useRef(files);
+  useEffect(() => () => {
+    for (const url of attachmentUrls.current.values()) URL.revokeObjectURL(url);
+    attachmentUrls.current.clear();
+  }, []);
   const renderVersion = useRef(0);
   latestFiles.current = files;
   const title = path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');
@@ -110,6 +115,7 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
       files,
       currentPath: path,
       cache: attachmentCache.current,
+      urls: attachmentUrls.current,
       noteCache: noteCache.current,
     });
   }, [state, editing, path, settings.repo, settings.token, files, rendered, displayText]);

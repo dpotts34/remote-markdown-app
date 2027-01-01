@@ -91,6 +91,7 @@ export async function renderMarkdownAsync(
   files?: NoteFile[],
   currentPath?: string,
   enrichers: readonly MarkdownEnricher[] = [],
+  includeProperties = true,
 ): Promise<string> {
   const document = propertiesBlock(source);
   const markdown = createMarkdown([...enrichers]);
@@ -104,9 +105,10 @@ export async function renderMarkdownAsync(
   for (const enricher of enrichers) {
     if (enricher.hasRelevantTokens(tokens)) await enricher.enrich(tokens, markdown);
   }
-  return sanitizeMarkdown(document.properties + markdown.renderer.render(tokens, markdown.options, environment));
+  return sanitizeMarkdown((includeProperties ? document.properties : '') + markdown.renderer.render(tokens, markdown.options, environment));
 }
 function prepareImages(tokens: Token[], files: NoteFile[], currentPath: string): void {
+  const attachments = new Map(files.filter(file => file.type === 'blob').map(file => [file.path, file]));
   for (const token of tokens) {
     if (token.type !== 'image') continue;
     token.attrs ??= [];
@@ -124,12 +126,20 @@ function prepareImages(tokens: Token[], files: NoteFile[], currentPath: string):
       continue;
     }
     const resolved = resolveAttachmentLink(source, files, currentPath);
-    const file = resolved && files.find(item => item.type === 'blob' && item.path === resolved.path);
-    if (!file || !/\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|heic)$/i.test(file.path)) {
+    const file = resolved ? attachments.get(resolved.path) : undefined;
+    if (!file) {
       token.type = 'text';
       token.tag = '';
       token.nesting = 0;
-      token.content = `Missing or unsupported attachment: ${source}`;
+      token.content = `Missing attachment: ${source}`;
+      token.attrs = null;
+      continue;
+    }
+    if (!/\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|heic)$/i.test(file.path)) {
+      token.type = 'text';
+      token.tag = '';
+      token.nesting = 0;
+      token.content = `Unsupported attachment: ${file.name}`;
       token.attrs = null;
       continue;
     }

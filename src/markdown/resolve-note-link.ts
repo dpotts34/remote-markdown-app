@@ -5,6 +5,8 @@ export interface ResolvedNoteLink {
   heading?: string;
 }
 
+const indexCache = new WeakMap<NoteFile[], Map<boolean, NoteIndex>>();
+
 interface NoteIndex {
   byPath: Map<string, NoteFile>;
   byName: Map<string, NoteFile[]>;
@@ -58,6 +60,13 @@ function resolveFile(target: string, files: NoteFile[], currentPath: string, not
 }
 
 function indexFor(files: NoteFile[], notesOnly: boolean): NoteIndex {
+  let kinds = indexCache.get(files);
+  if (!kinds) {
+    kinds = new Map();
+    indexCache.set(files, kinds);
+  }
+  const cached = kinds.get(notesOnly);
+  if (cached) return cached;
   const index: NoteIndex = { byPath: new Map(), byName: new Map(), bySuffix: new Map() };
   for (const file of files) {
     if (file.type !== 'blob' || (notesOnly && !file.path.toLowerCase().endsWith('.md'))) continue;
@@ -68,6 +77,7 @@ function indexFor(files: NoteFile[], notesOnly: boolean): NoteIndex {
     const parts = lowerPath.split('/');
     for (let start = 0; start < parts.length; start++) append(index.bySuffix, parts.slice(start).join('/'), file);
   }
+  kinds.set(notesOnly, index);
   return index;
 }
 

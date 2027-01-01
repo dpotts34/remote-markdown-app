@@ -14,13 +14,20 @@ export function wikilinks(md: MarkdownIt): void {
     const defaultLabel = target.startsWith('#') ? target.slice(1) : target.split('#', 1)[0];
     const label = split < 0 ? defaultLabel : raw.slice(split + 1).replace(/\\\|/g, '|').trim();
     const context = state.env as { files?: NoteFile[]; currentPath?: string };
-    const pdf = /\.pdf$/i.test(target.split('#', 1)[0]);
+    const [requestedPath, ...fragmentParts] = target.split('#');
+    const fragment = fragmentParts.length ? fragmentParts.join('#') : undefined;
+    const isPdf = /\.pdf$/i.test(requestedPath);
+    const isImage = /\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|heic)$/i.test(requestedPath);
+    const attachment = isPdf || isImage;
     const resolved = context.files && context.currentPath
-      ? pdf ? resolveAttachmentLink(target, context.files, context.currentPath) : resolveNoteLink(target, context.files, context.currentPath)
+      ? attachment ? resolveAttachmentLink(requestedPath, context.files, context.currentPath) : resolveNoteLink(target, context.files, context.currentPath)
       : null;
     const open = state.push('link_open', 'a', 1);
-    open.attrSet('href', pdf ? resolved ? `#/pdf/${encodeURIComponent(resolved.path)}` : `#/pdf/${encodeURIComponent(target)}` : resolved ? noteRoute(resolved.path, resolved.heading) : noteRoute(target));
-    open.attrSet('class', resolved || pdf ? 'internal-link' : 'internal-link is-missing');
+    if (attachment) {
+      const route = `#/${isPdf ? 'pdf' : 'image'}/${encodeURIComponent(resolved?.path ?? requestedPath)}${isPdf && fragment && /^page=\d+$/i.test(fragment) ? `?${fragment}` : ''}`;
+      open.attrSet('href', route);
+    } else open.attrSet('href', resolved ? noteRoute(resolved.path, resolved.heading) : noteRoute(target));
+    open.attrSet('class', resolved ? 'internal-link' : 'internal-link is-missing');
     state.push('text', '', 0).content = label;
     state.push('link_close', 'a', -1);
     state.pos = end + 2;

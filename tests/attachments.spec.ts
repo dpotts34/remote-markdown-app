@@ -25,13 +25,17 @@ test('private note images render with Obsidian and Markdown size syntax', async 
   await expect(images.nth(1)).toHaveAttribute('width', '120');
   await expect(images.nth(0)).toHaveAttribute('src', /^blob:/);
   await expect(images.nth(1)).toHaveAttribute('src', /^blob:/);
+  await expect.poll(() => images.nth(0).evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await expect.poll(() => images.nth(1).evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await expect(images.nth(0)).toHaveCSS('width', '200px');
+  await expect(images.nth(1)).toHaveCSS('width', '120px');
 });
 
 test('missing and unsupported image embeds show a filename placeholder', async ({ page }) => {
-  const github = new StandInGitHub({ files: new Map([['Missing.md', '![[missing.png]]\n\n![[sound.mp3]]']]) });
+  const github = new StandInGitHub({ files: new Map<string, string | Uint8Array>([['Missing.md', '![[missing.png]]\n\n![[sound.mp3]]'], ['sound.mp3', Uint8Array.from([1, 2, 3])]]) });
   await openNote(page, github, 'Missing.md');
-  await expect(page.getByText('Missing or unsupported attachment: missing.png')).toBeVisible();
-  await expect(page.getByText('Missing or unsupported attachment: sound.mp3')).toBeVisible();
+  await expect(page.getByText('Missing attachment: missing.png')).toBeVisible();
+  await expect(page.getByText('Unsupported attachment: sound.mp3')).toBeVisible();
 });
 test('folders list supported images and PDFs', async ({ page }) => {
   const pdf = makePdf();
@@ -48,6 +52,11 @@ test('folders list supported images and PDFs', async ({ page }) => {
   await page.evaluate(() => { location.hash = '#/folder/Folder'; });
   await expect(page.getByRole('link', { name: /picture\.png/ })).toBeVisible();
   await expect(page.getByRole('link', { name: /guide\.pdf/ })).toBeVisible();
+  await page.getByRole('link', { name: /picture\.png/ }).click();
+  await expect(page.getByRole('heading', { name: 'picture.png' })).toBeVisible();
+  await expect(page.locator('.image-viewer img')).toBeVisible();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByRole('link', { name: /picture\.png/ })).toBeVisible();
   await page.getByRole('link', { name: /guide\.pdf/ }).click();
   await expect(page.getByRole('heading', { name: 'guide.pdf' })).toBeVisible();
   await expect(page.locator('.pdf-page canvas')).toBeVisible();
@@ -56,27 +65,48 @@ test('folders list supported images and PDFs', async ({ page }) => {
 });
 
 test('Markdown and Obsidian PDF links open the in-app viewer', async ({ page }) => {
-  const github = new StandInGitHub({ files: new Map([
-    ['Folder/Links.md', '[Read PDF](guide.pdf)\n\n[[guide.pdf]]\n\n![[guide.pdf]]'],
-    ['Folder/guide.pdf', makePdf()],
+  const github = new StandInGitHub({ files: new Map<string, string | Uint8Array>([
+    ['Folder/Links.md', '[Read PDF](guide.pdf)\n\n[[guide.pdf]]\n\n![[guide.pdf#page=3]]\n\n[[picture.png]]\n\n[View image](picture.png)\n\n[Missing PDF](lost.pdf)\n\n[[lost.pdf]]'],
+    ['Folder/guide.pdf', makePdf(3)],
+    ['Folder/picture.png', Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/S7sAAAAASUVORK5CYII=', 'base64'))],
   ]) });
   await openNote(page, github, 'Folder/Links.md');
-  const links = page.locator('.markdown-body a[href=\"#/pdf/Folder%2Fguide.pdf\"]');
+  const links = page.locator('.markdown-body a[href^=\"#/pdf/Folder%2Fguide.pdf\"]');
   await expect(links).toHaveCount(3);
-  await links.first().click();
+  await expect(links.nth(2)).toHaveAttribute('href', '#/pdf/Folder%2Fguide.pdf?page=3');
+  const missing = page.locator('.markdown-body .is-missing');
+  await expect(missing).toHaveCount(2);
+  await expect(missing.first()).toHaveCSS('opacity', '0.55');
+  await links.nth(2).click();
   await expect(page.getByRole('heading', { name: 'guide.pdf' })).toBeVisible();
-  await expect(page.locator('.pdf-page canvas')).toBeVisible();
+  await expect(page.locator('.pdf-page').nth(2)).toBeInViewport();
+  const pdfCanvas = page.locator('.pdf-page').nth(2).locator('canvas');
+  await expect(pdfCanvas).toBeVisible();
+  await expect.poll(() => pdfCanvas.evaluate(node => {
+    const canvas = node as HTMLCanvasElement;
+    const pixels = canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height).data ?? new Uint8ClampedArray();
+    let nonWhite = 0;
+    for (let index = 0; index < pixels.length; index += 4) if (pixels[index] < 245 || pixels[index + 1] < 245 || pixels[index + 2] < 245) nonWhite++;
+    return nonWhite;
+  })).toBeGreaterThan(20);
+  await page.getByRole('button', { name: 'Back' }).click();
+  const imageLinks = page.locator('.markdown-body a[href="#/image/Folder%2Fpicture.png"]');
+  await expect(imageLinks).toHaveCount(2);
+  await imageLinks.first().click();
+  await expect(page.getByRole('heading', { name: 'picture.png' })).toBeVisible();
 });
 
 test('embedded headings render relative to the embedded note without looping', async ({ page }) => {
   const github = new StandInGitHub({ files: new Map([
     ['Root.md', '# Root\n\n- [ ] Outer task\n\n![[Embedded#Chosen]]'],
-    ['Embedded.md', '# First\n\nWrong section\n\n# Chosen\n\nRight section\n\n- [ ] Embedded task\n\n![[Root]]\n\n# Later\n\nNot included'],
+    ['Embedded.md', '---\ntags: [sample]\n---\n\n# First\n\nWrong section\n\n```md\n# not a real heading\n```\n\n# Chosen\n\nRight section\n\n- [ ] Embedded task\n\n![[Root]]\n\n# Later\n\nNot included'],
   ]) });
   await openNote(page, github, 'Root.md');
   await expect(page.getByText('Right section')).toBeVisible();
   await expect(page.getByText('Wrong section')).toHaveCount(0);
   await expect(page.getByText('Not included')).toHaveCount(0);
+  await expect(page.getByText('not a real heading')).toHaveCount(0);
+  await expect(page.locator('.embedded-note-body .markdown-properties')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Embedded' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Root' })).toBeVisible();
   await expect(page.locator('input[type=\"checkbox\"][data-embedded=\"true\"]')).toBeDisabled();
@@ -84,15 +114,53 @@ test('embedded headings render relative to the embedded note without looping', a
   expect(github.requests.filter(request => request.path.includes('/git/blobs/'))).toHaveLength(2);
 });
 
-function makePdf(): string {
+test('block embeds include the complete list item and report missing targets', async ({ page }) => {
+  const github = new StandInGitHub({ files: new Map([
+    ['Root.md', '![[Embedded#^whole-task]]\n\n![[Embedded#^not-there]]'],
+    ['Embedded.md', '- First line\n  continuation of first line ^whole-task\n- Second item'],
+  ]) });
+  await openNote(page, github, 'Root.md');
+  await expect(page.getByText('First line')).toBeVisible();
+  await expect(page.getByText('continuation of first line')).toBeVisible();
+  await expect(page.getByText('Second item')).toHaveCount(0);
+  await expect(page.getByText('Block not found: not-there')).toBeVisible();
+});
+
+test('PDF canvases scale for zoom and release distant pages', async ({ page }) => {
+  const github = new StandInGitHub({ files: new Map([['Long.pdf', makePdf(42)]]) });
+  await github.install(page);
+  await page.goto('/');
+  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
+  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
+  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/pdf/Long.pdf'; });
+  const canvases = page.locator('.pdf-page canvas');
+  await expect(canvases).toHaveCount(42);
+  await expect.poll(() => canvases.evaluateAll(items => items.filter(item => (item as HTMLCanvasElement).width > 0).length)).toBeGreaterThan(0);
+  await expect.poll(() => canvases.evaluateAll(items => items.filter(item => (item as HTMLCanvasElement).width > 0).length)).toBeLessThan(12);
+  const first = canvases.first();
+  await expect(first).toBeVisible();
+  const displayed = await first.evaluate(item => item.clientWidth);
+  const backing = await first.evaluate(item => (item as HTMLCanvasElement).width);
+  expect(backing).toBeGreaterThanOrEqual(displayed);
+  await page.locator('.pdf-page').last().scrollIntoViewIfNeeded();
+  await expect.poll(() => canvases.last().evaluate(item => (item as HTMLCanvasElement).width)).toBeGreaterThan(0);
+  const initial = await canvases.last().evaluate(item => item.clientWidth);
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect.poll(() => canvases.last().evaluate(item => item.clientWidth)).toBeGreaterThan(initial);
+});
+
+function makePdf(pageCount = 1): string {
   const content = 'BT /F1 18 Tf 30 350 Td (Reading sample PDF) Tj ET';
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
     `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
   ];
+  objects[1] = `<< /Type /Pages /Kids [${Array.from({ length: pageCount }, (_, index) => `${5 + index} 0 R`).join(' ')}] /Count ${pageCount} >>`;
+  for (let index = 0; index < pageCount; index++) objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R >>`);
   let pdf = '%PDF-1.4\n';
   const offsets = [0];
   objects.forEach((object, index) => {

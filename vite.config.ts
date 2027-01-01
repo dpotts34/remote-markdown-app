@@ -12,7 +12,7 @@ function appServiceWorker(): Plugin {
       const files = [
         base,
         `${base}index.html`,
-        ...Object.keys(bundle).filter(file => file !== 'index.html' && !file.endsWith('.map')).map(file => `${base}${file}`),
+        ...Object.keys(bundle).filter(file => file !== 'index.html' && !file.endsWith('.map') && !file.startsWith('assets/pdf-') && !file.startsWith('assets/pdf.worker-')).map(file => `${base}${file}`),
         `${base}manifest.webmanifest`,
         `${base}icons/app-icon.svg`,
         `${base}icons/apple-touch-icon.png`,
