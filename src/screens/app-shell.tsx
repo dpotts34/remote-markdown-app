@@ -17,7 +17,7 @@ function RouteScreen({ settings, route }: RouteProps) {
   const { files } = useRepositoryFileList();
   if (route.screen === 'note') {
     const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
-    return <NoteScreen key={route.path} settings={settings} files={files} path={route.path} onBack={() => goBack(() => routeTo('folder', parent))} />;
+    return <NoteScreen key={route.path} settings={settings} files={files} path={route.path} heading={route.heading} onBack={() => goBack(() => routeTo('folder', parent))} />;
   }
   const path = route.screen === 'folder' ? route.path : '';
   return <FolderScreen files={files} path={path} onOpen={(nextPath, isFolder) => routeTo(isFolder ? 'folder' : 'note', nextPath)} onBack={nextPath => routeTo('folder', nextPath)} />;

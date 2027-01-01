@@ -51,6 +51,20 @@ button:disabled { opacity: .65; cursor: wait; }
 .markdown-body table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 .markdown-body th, .markdown-body td { border: 1px solid #dfe4dc; padding: 7px 10px; text-align: left; }
 .markdown-body input[type=checkbox] { width: 18px; height: 18px; vertical-align: middle; accent-color: #55764c; }
+.markdown-properties { margin: 0 0 1rem; border-bottom: 1px solid #dfe4dc; color: #596255; }
+.markdown-properties summary { padding: .6rem 0; cursor: pointer; font-size: .82rem; font-weight: 650; }
+.markdown-properties dl { display: grid; grid-template-columns: minmax(0, 1fr) 2fr; gap: .35rem .8rem; margin: 0 0 .8rem; font-size: .82rem; }
+.markdown-properties dt { color: #687067; overflow-wrap: anywhere; }
+.markdown-properties dd { margin: 0; overflow-wrap: anywhere; }
+.markdown-callout { display: block; margin: 1rem 0; border: 1px solid #dfe4dc; border-left: 4px solid #55764c; border-radius: 10px; padding: .1rem .85rem; background: #f2f4f0; color: inherit; }
+.markdown-callout details > summary { display: flex; align-items: baseline; gap: .55rem; cursor: pointer; padding: .65rem 0; font-weight: 700; }
+.callout-type { color: #687067; font-size: .75em; font-weight: 750; letter-spacing: .035em; text-transform: uppercase; }
+.markdown-callout-content { padding-bottom: .55rem; }
+.markdown-callout .markdown-callout { margin: .6rem 0; }
+.markdown-body .is-missing { opacity: .55; text-decoration-style: dashed; }
+.obsidian-tag { display: inline-block; border-radius: 999px; padding: .08em .5em; background: #eaf0e6; color: #315d2b; font-size: .86em; }
+.markdown-body mark { border-radius: 3px; padding: 0 .1em; background: #fff0a8; color: inherit; }
+.markdown-body svg { display: block; max-width: 100%; height: auto; overflow: visible; }
 .loading-panel { margin: 14vh auto; text-align: center; color: #596255; }
 @media (max-width: 480px) {
   body { padding-left: 12px; padding-right: 12px; }
@@ -69,6 +83,12 @@ button:disabled { opacity: .65; cursor: wait; }
   .file-list a, .markdown-body { color: #edf1e9; }
   .file-list a:active { background: #30392d; }
   .markdown-body blockquote { color: #c1cbbb; }
+  .markdown-properties { border-color: #434b3e; color: #c1cbbb; }
+  .markdown-properties dt { color: #bac3b5; }
+  .markdown-callout { background: #252d23; border-color: #434b3e; border-left-color: #91b582; }
+  .callout-type { color: #bac3b5; }
+  .obsidian-tag { background: #343f30; color: #c2e1b6; }
+  .markdown-body mark { background: #665722; color: #fff5c8; }
   .markdown-body pre { background: #161a15; }
   .markdown-body .diagram-scroll { --pele-fg: #edf1e9; --pele-muted: #c1cbbb; --pele-line: #c1cbbb; --pele-surface: #161a15; --pele-surface-alt: #30392d; --pele-border: #434b3e; }
   .markdown-body th, .markdown-body td { border-color: #434b3e; }

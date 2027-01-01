@@ -14,6 +14,7 @@ export function callouts(md: MarkdownIt): void {
       const type = match[1].toLowerCase();
       const title = match[3].trim() || `${type[0].toUpperCase()}${type.slice(1)}`;
       open.attrSet('class', `markdown-callout callout-${type}`);
+      open.attrSet('data-callout-type', type);
       open.attrSet('data-callout-title', title);
       open.attrSet('data-callout-fold', match[2] ?? '');
       inline.content = inline.content.slice(match[0].length);
@@ -27,7 +28,7 @@ export function callouts(md: MarkdownIt): void {
     if (!token.attrGet('class')?.includes('markdown-callout')) return '<blockquote>';
     const fold = token.attrGet('data-callout-fold');
     const open = fold === '+' ? ' open' : '';
-    return `<aside class="${token.attrGet('class')}"><details${open}><summary>${md.utils.escapeHtml(token.attrGet('data-callout-title') ?? '')}</summary><div class="markdown-callout-content">`;
+    return `<aside class="${token.attrGet('class')}"><details${open}><summary><span class="callout-type">${md.utils.escapeHtml(token.attrGet('data-callout-type') ?? '')}</span><span class="callout-title">${md.utils.escapeHtml(token.attrGet('data-callout-title') ?? '')}</span></summary><div class="markdown-callout-content">`;
   };
   md.renderer.rules.blockquote_close = (tokens, index, _options, _renderer) => {
     let depth = 0;

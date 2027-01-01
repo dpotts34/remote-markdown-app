@@ -1,15 +1,17 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { getBlob } from '../github/api';
 import type { NoteFile } from '../files/file-list';
 import { renderMarkdownAsync } from '../markdown/render';
 import { mathEnricher } from '../markdown/math-enricher';
 import { diagramEnricher } from '../markdown/diagram-enricher';
+import { finishScrollRestore, restoreScrollPosition } from '../routes/scroll';
 import type { SavedSettings } from '../session/settings';
 
 interface Props {
   settings: SavedSettings;
   files: NoteFile[];
   path: string;
+  heading?: string;
   onBack(): void;
 }
 
@@ -19,8 +21,9 @@ type State =
   | { path: string; status: 'missing' }
   | { path: string; status: 'error' };
 
-export function NoteScreen({ settings, files, path, onBack }: Props) {
+export function NoteScreen({ settings, files, path, heading, onBack }: Props) {
   const [state, setState] = useState<State>({ path, status: 'loading' });
+  const article = useRef<HTMLElement>(null);
   const title = path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');
 
   useEffect(() => {
@@ -45,6 +48,17 @@ export function NoteScreen({ settings, files, path, onBack }: Props) {
     return () => { active = false; };
   }, [settings, files, path]);
 
+  useEffect(() => {
+    if (state.path !== path || state.status === 'loading') return;
+    if (state.status === 'ready') {
+      if (!restoreScrollPosition() && heading) {
+        const id = heading.startsWith('^') ? heading.slice(1) : heading.toLocaleLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '-');
+        article.current?.querySelector<HTMLElement>(`#${CSS.escape(id)}`)?.scrollIntoView({ block: 'start' });
+      }
+    }
+    finishScrollRestore();
+  }, [state, path, heading]);
+
   if (state.path !== path || state.status === 'loading') return <main class="panel loading-panel"><p>Opening note…</p></main>;
   if (state.status === 'missing') return <main class="panel note-panel"><p role="alert" class="error">This note does not exist.</p><button onClick={onBack}>Back to folder</button></main>;
   if (state.status === 'error') return <main class="panel note-panel"><p role="alert" class="error">This note could not be opened. Check your connection and access token.</p><button onClick={onBack}>Back to folder</button></main>;
@@ -53,6 +67,6 @@ export function NoteScreen({ settings, files, path, onBack }: Props) {
       <button class="back-button" onClick={onBack} aria-label="Back to folder">‹</button>
       <h1>{title}</h1>
     </header>
-    <article class="markdown-body" dangerouslySetInnerHTML={{ __html: state.content }} />
+    <article ref={article} class="markdown-body" dangerouslySetInnerHTML={{ __html: state.content }} />
   </main>;
 }
