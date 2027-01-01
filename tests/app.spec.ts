@@ -205,3 +205,19 @@ test('GitHub connections are restricted to its API and scripts stay bundled', as
   });
   expect(blocked).toBeTruthy();
 });
+
+test('reopening from the Home Screen address shows the folders', async ({ context, page }) => {
+  const github = new StandInGitHub();
+  await github.install(page);
+  await page.goto('/');
+  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
+  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
+  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+  await page.close();
+
+  const reopened = await context.newPage();
+  await github.install(reopened);
+  await reopened.goto('/');
+  await expect(reopened.getByRole('heading', { name: 'Folders' })).toBeVisible();
+});

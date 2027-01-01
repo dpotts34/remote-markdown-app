@@ -126,6 +126,8 @@ export function AppShell() {
   useEffect(() => {
     const update = () => setRoute(readRoute());
     addEventListener('hashchange', update);
+    // The first render may already have changed the address.
+    update();
     return () => removeEventListener('hashchange', update);
   }, []);
 
