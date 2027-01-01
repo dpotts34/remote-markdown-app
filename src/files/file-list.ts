@@ -4,21 +4,36 @@ export interface NoteFile extends TreeEntry {
   name: string;
 }
 
-export async function loadFileList(owner: string, repo: string, branch: string, token: string): Promise<NoteFile[]> {
-  const result = await getTree(owner, repo, branch, token);
-  if (result.truncated) throw new Error('GitHub could not return the complete file list.');
-  return result.tree.map(entry => ({
-    ...entry,
-    name: entry.path.slice(entry.path.lastIndexOf('/') + 1).replace(/\.md$/i, ''),
-  }));
+export interface LoadedFileList {
+  files: NoteFile[];
+  truncated: boolean;
 }
 
-export function childrenOf(files: NoteFile[], folder: string): NoteFile[] {
+export async function loadFileList(owner: string, repo: string, branch: string, token: string): Promise<LoadedFileList> {
+  const result = await getTree(owner, repo, branch, token);
+  return {
+    truncated: result.truncated,
+    files: result.tree.map(entry => ({
+      ...entry,
+      name: entry.path.slice(entry.path.lastIndexOf('/') + 1).replace(/\.md$/i, ''),
+    })),
+  };
+}
+
+export function isHidden(path: string): boolean {
+  return path.split('/').some(part => part.startsWith('.'));
+}
+
+export function isTextFile(path: string): boolean {
+  return /\.(?:md|txt|text|json|jsonc|ya?ml|csv|tsv|log|xml|html?|css|js|mjs|cjs|sh|toml|ini|conf|properties|sql|svg|canvas)$/i.test(path);
+}
+
+export function childrenOf(files: NoteFile[], folder: string, showHidden = false): NoteFile[] {
   const prefix = folder ? `${folder}/` : '';
   const children = new Map<string, NoteFile>();
   for (const file of files) {
-    if (file.path.split('/').some(part => part.startsWith('.'))) continue;
-    if (file.type !== 'tree' && (file.type !== 'blob' || !file.path.toLowerCase().endsWith('.md'))) continue;
+    if (!showHidden && isHidden(file.path)) continue;
+    if (file.type !== 'tree' && (file.type !== 'blob' || !(file.path.toLowerCase().endsWith('.md') || isTextFile(file.path)))) continue;
     if (!file.path.startsWith(prefix)) continue;
     const remainder = file.path.slice(prefix.length);
     if (!remainder) continue;

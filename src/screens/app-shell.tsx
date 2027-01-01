@@ -1,30 +1,33 @@
 import { useEffect, useState } from 'preact/hooks';
-import { type NoteFile } from '../files/file-list';
+import { type LoadedFileList } from '../files/file-list';
 import { RepositoryFileList, useRepositoryFileList } from '../files/repository-file-list';
 import { readRoute, routeTo, type Route } from '../routes/router';
-import { readSettings, type SavedSettings } from '../session/settings';
-import { FolderScreen } from './folder';
+import { readSettings, saveSettings, type SavedSettings } from '../session/settings';
+
 import { NoteScreen } from './note';
+import { SearchScreen } from './search';
 import { SessionScreen } from './session';
 
 interface RouteProps {
   settings: SavedSettings;
   route: Route;
+  onSettings(settings: SavedSettings): void;
 }
 
-function RouteScreen({ settings, route }: RouteProps) {
-  const { files } = useRepositoryFileList();
-  if (route.screen === 'note') {
-    const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
-    return <NoteScreen key={route.path} settings={settings} files={files} path={route.path} onBack={() => routeTo('folder', parent)} />;
-  }
-  const path = route.screen === 'folder' ? route.path : '';
-  return <FolderScreen files={files} path={path} onOpen={(nextPath, isFolder) => routeTo(isFolder ? 'folder' : 'note', nextPath)} onBack={nextPath => routeTo('folder', nextPath)} />;
+function RouteScreen({ settings, route, onSettings }: RouteProps) {
+  const { files, truncated } = useRepositoryFileList();
+  return <>
+    {truncated && <p role="alert" class="error incomplete-warning">GitHub returned an incomplete file list. Some notes or folders may be missing.</p>}
+
+    {route.screen === 'note'
+      ? <NoteScreen key={route.path} settings={settings} files={files} path={route.path} onBack={() => history.back()} />
+      : <SearchScreen files={files} query={route.screen === 'search' ? route.query : ''} folder={route.screen === 'folder' ? route.path : ''} showHidden={settings.showHidden} onHiddenChange={showHidden => onSettings({ ...settings, showHidden })} onOpen={(nextPath, isFolder) => routeTo(isFolder ? 'folder' : 'note', nextPath)} />}
+  </>;
 }
 
 export function AppShell() {
   const [settings, setSettings] = useState<SavedSettings | null>(readSettings);
-  const [initialFiles, setInitialFiles] = useState<NoteFile[] | null>(null);
+  const [initialFiles, setInitialFiles] = useState<LoadedFileList | null>(null);
   const [route, setRoute] = useState(readRoute);
 
   useEffect(() => {
@@ -33,7 +36,7 @@ export function AppShell() {
     return () => removeEventListener('hashchange', update);
   }, []);
 
-  function connected(next: SavedSettings, files: NoteFile[]) {
+  function connected(next: SavedSettings, files: LoadedFileList) {
     setInitialFiles(files);
     setSettings(next);
     routeTo('folder');
@@ -44,5 +47,8 @@ export function AppShell() {
     routeTo('folder');
     return <main class="panel loading-panel"><p>Loading your notes…</p></main>;
   }
-  return <RepositoryFileList settings={settings} initialFiles={initialFiles}><RouteScreen settings={settings} route={route} /></RepositoryFileList>;
+  return <RepositoryFileList settings={settings} initialFiles={initialFiles}><RouteScreen settings={settings} route={route} onSettings={next => {
+    saveSettings(next);
+    setSettings(next);
+  }} /></RepositoryFileList>;
 }

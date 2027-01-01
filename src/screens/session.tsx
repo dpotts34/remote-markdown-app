@@ -1,13 +1,13 @@
 import { useState } from 'preact/hooks';
 import { getRepository } from '../github/api';
-import { loadFileList, type NoteFile } from '../files/file-list';
+import { loadFileList, type LoadedFileList } from '../files/file-list';
 import { parseRepo, saveSettings, type SavedSettings } from '../session/settings';
 import { SetupScreen } from './setup';
 
 interface Props {
   initialRepo: string;
   initialToken: string;
-  onConnected(settings: SavedSettings, files: NoteFile[]): void;
+  onConnected(settings: SavedSettings, files: LoadedFileList): void;
 }
 
 export function SessionScreen({ initialRepo, initialToken, onConnected }: Props) {
@@ -27,10 +27,10 @@ export function SessionScreen({ initialRepo, initialToken, onConnected }: Props)
     try {
       const [owner, name] = parsed;
       const info = await getRepository(owner, name, token.trim());
-      const files = await loadFileList(owner, name, info.default_branch, token.trim());
-      const settings = { repo: `${owner}/${name}`, token: token.trim(), branch: info.default_branch };
+      const result = await loadFileList(owner, name, info.default_branch, token.trim());
+      const settings = { repo: `${owner}/${name}`, token: token.trim(), branch: info.default_branch, showHidden: false };
       saveSettings(settings);
-      onConnected(settings, files);
+      onConnected(settings, result);
     } catch {
       setError('Check the repository and access token, then try again.');
     } finally {

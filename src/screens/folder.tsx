@@ -3,12 +3,13 @@ import { childrenOf, type NoteFile } from '../files/file-list';
 interface Props {
   files: NoteFile[];
   path: string;
+  showHidden: boolean;
   onOpen(path: string, isFolder: boolean): void;
   onBack(path: string): void;
 }
 
-export function FolderScreen({ files, path, onOpen, onBack }: Props) {
-  const children = childrenOf(files, path);
+export function FolderScreen({ files, path, showHidden, onOpen, onBack }: Props) {
+  const children = childrenOf(files, path, showHidden);
   const crumbs = path ? path.split('/') : [];
   const parent = crumbs.slice(0, -1).join('/');
   return <main class="panel browse-panel">

@@ -2,6 +2,7 @@ export interface SavedSettings {
   repo: string;
   token: string;
   branch: string;
+  showHidden: boolean;
 }
 
 const SETTINGS_KEY = 'remote-markdown-settings';
@@ -12,7 +13,7 @@ export function readSettings(): SavedSettings | null {
     if (!saved) return null;
     const value = JSON.parse(saved) as Partial<SavedSettings>;
     if (typeof value.repo !== 'string' || typeof value.token !== 'string' || typeof value.branch !== 'string') return null;
-    return { repo: value.repo, token: value.token, branch: value.branch };
+    return { repo: value.repo, token: value.token, branch: value.branch, showHidden: value.showHidden === true };
   } catch {
     return null;
   }

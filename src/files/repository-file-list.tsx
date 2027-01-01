@@ -5,6 +5,7 @@ import type { SavedSettings } from '../session/settings';
 
 interface SharedFileList {
   files: NoteFile[];
+  truncated: boolean;
   reload(): void;
 }
 
@@ -12,12 +13,13 @@ const FileListContext = createContext<SharedFileList | null>(null);
 
 interface Props {
   settings: SavedSettings;
-  initialFiles: NoteFile[] | null;
+  initialFiles: { files: NoteFile[]; truncated: boolean } | null;
   children: ComponentChildren;
 }
 
 export function RepositoryFileList({ settings, initialFiles, children }: Props) {
-  const [files, setFiles] = useState<NoteFile[] | null>(initialFiles);
+  const [files, setFiles] = useState<NoteFile[] | null>(initialFiles?.files ?? null);
+  const [truncated, setTruncated] = useState(initialFiles?.truncated ?? false);
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
 
@@ -27,7 +29,8 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
 
   useEffect(() => {
     if (initialFiles && attempt === 0) {
-      setFiles(initialFiles);
+      setFiles(initialFiles.files);
+      setTruncated(initialFiles.truncated);
       setFailed(false);
       return;
     }
@@ -36,10 +39,10 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
     setFailed(false);
     const [owner, repo] = settings.repo.split('/');
     loadFileList(owner, repo, settings.branch, settings.token)
-      .then(result => { if (active) setFiles(result); })
+      .then(result => { if (active) { setFiles(result.files); setTruncated(result.truncated); } })
       .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
-  }, [settings, initialFiles, attempt]);
+  }, [settings.repo, settings.branch, settings.token, initialFiles, attempt]);
 
   if (failed) {
     return <main class="panel loading-panel">
@@ -48,7 +51,7 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
     </main>;
   }
   if (!files) return <main class="panel loading-panel"><p>Loading your notes…</p></main>;
-  return <FileListContext.Provider value={{ files, reload }}>{children}</FileListContext.Provider>;
+  return <FileListContext.Provider value={{ files, truncated, reload }}>{children}</FileListContext.Provider>;
 }
 
 export function useRepositoryFileList(): SharedFileList {

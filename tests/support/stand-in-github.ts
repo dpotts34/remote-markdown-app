@@ -84,6 +84,7 @@ interface Options {
   repo?: string;
   token?: string;
   files?: Map<string, string>;
+  truncated?: boolean;
 }
 
 export class StandInGitHub {
@@ -94,11 +95,13 @@ export class StandInGitHub {
   readonly requests: Array<{ method: string; path: string; headers: Record<string, string> }> = [];
   private offline = false;
   private nextBlobDelay = 0;
+  private readonly truncated: boolean;
 
   constructor(options: Options = {}) {
     this.repo = options.repo ?? DEFAULT_REPO;
     this.token = options.token ?? FIXTURE_TOKEN;
     this.files = new Map(options.files ?? DEFAULT_NOTES);
+    this.truncated = options.truncated ?? false;
   }
 
   goOffline(): void {
@@ -183,7 +186,7 @@ export class StandInGitHub {
       return;
     }
     if (url.pathname === `${prefix}/git/trees/main` && url.searchParams.get('recursive') === '1') {
-      await fulfill({ json: { sha: tree.root.sha, truncated: false, tree: tree.entries } });
+      await fulfill({ json: { sha: tree.root.sha, truncated: this.truncated, tree: tree.entries } });
       return;
     }
     if (url.pathname === `${prefix}/git/ref/heads/main`) {

@@ -47,6 +47,15 @@ button:disabled { opacity: .65; cursor: wait; }
 .markdown-body th, .markdown-body td { border: 1px solid #dfe4dc; padding: 7px 10px; text-align: left; }
 .markdown-body input[type=checkbox] { width: 18px; height: 18px; vertical-align: middle; accent-color: #55764c; }
 .loading-panel { margin: 14vh auto; text-align: center; color: #596255; }
+.browse-tools { display: flex; justify-content: flex-end; margin: 0 0 10px; }
+.hidden-toggle { display: flex; align-items: center; gap: 7px; color: #687067; font-size: .78rem; font-weight: 550; }
+.hidden-toggle input { width: 18px; height: 18px; accent-color: #55764c; }
+.search-label { display: grid; gap: 7px; margin: 10px 0 14px; color: #586057; font-size: .85rem; }
+.search-result-label { display: grid; min-width: 0; gap: 3px; }
+.search-result-label strong { overflow-wrap: anywhere; }
+.search-result-label small { color: #687067; font-size: .8rem; font-weight: 450; overflow-wrap: anywhere; }
+.incomplete-warning { max-width: 720px; margin: 0 auto 10px; font-size: .85rem; }
+.markdown-body pre { white-space: pre-wrap; }
 @media (max-width: 480px) {
   body { padding-left: 12px; padding-right: 12px; }
   .panel { border-radius: 15px; padding: 20px 17px; }
@@ -62,6 +71,8 @@ button:disabled { opacity: .65; cursor: wait; }
   .back-button { background: #343f30; color: #c2e1b6; }
   .file-list, .file-list li { border-color: #394036; }
   .file-list a, .markdown-body { color: #edf1e9; }
+  .search-label, .hidden-toggle { color: #bac3b5; }
+  .search-result-label small { color: #bac3b5; }
   .file-list a:active { background: #30392d; }
   .markdown-body blockquote { color: #c1cbbb; }
   .markdown-body pre { background: #161a15; }

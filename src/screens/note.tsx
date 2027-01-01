@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { getBlob } from '../github/api';
-import type { NoteFile } from '../files/file-list';
+import { isTextFile, type NoteFile } from '../files/file-list';
 import { renderMarkdown } from '../markdown/render';
+import { renderPlainText } from '../markdown/plain-text';
 import type { SavedSettings } from '../session/settings';
 
 interface Props {
@@ -27,13 +28,16 @@ export function NoteScreen({ settings, files, path, onBack }: Props) {
     const [owner, repo] = settings.repo.split('/');
     async function openNote() {
       try {
-        const file = files.find(item => item.type === 'blob' && item.path === path);
+        const file = files.find(item => item.type === 'blob' && item.path === path && (path.toLowerCase().endsWith('.md') || isTextFile(path)));
         if (!file) {
           if (active) setState({ path, status: 'missing' });
           return;
         }
         const markdown = await getBlob(owner, repo, file.sha, settings.token);
-        if (active) setState({ path, status: 'ready', content: renderMarkdown(markdown) });
+        const content = path.toLowerCase().endsWith('.md')
+          ? renderMarkdown(markdown)
+          : renderPlainText(markdown);
+        if (active) setState({ path, status: 'ready', content });
       } catch {
         if (active) setState({ path, status: 'error' });
       }
@@ -43,11 +47,11 @@ export function NoteScreen({ settings, files, path, onBack }: Props) {
   }, [settings, files, path]);
 
   if (state.path !== path || state.status === 'loading') return <main class="panel loading-panel"><p>Opening note…</p></main>;
-  if (state.status === 'missing') return <main class="panel note-panel"><p role="alert" class="error">This note does not exist.</p><button onClick={onBack}>Back to folder</button></main>;
-  if (state.status === 'error') return <main class="panel note-panel"><p role="alert" class="error">This note could not be opened. Check your connection and access token.</p><button onClick={onBack}>Back to folder</button></main>;
+  if (state.status === 'missing') return <main class="panel note-panel"><p role="alert" class="error">This note does not exist.</p><button onClick={onBack}>Back</button></main>;
+  if (state.status === 'error') return <main class="panel note-panel"><p role="alert" class="error">This note could not be opened. Check your connection and access token.</p><button onClick={onBack}>Back</button></main>;
   return <main class="panel note-panel">
     <header class="screen-header note-header">
-      <button class="back-button" onClick={onBack} aria-label="Back to folder">‹</button>
+      <button class="back-button" onClick={onBack} aria-label="Back">‹</button>
       <h1>{title}</h1>
     </header>
     <article class="markdown-body" dangerouslySetInnerHTML={{ __html: state.content }} />
