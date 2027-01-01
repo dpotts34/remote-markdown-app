@@ -12,6 +12,15 @@ async function openNote(page: Page, github: StandInGitHub, path = 'Tasks.md') {
   await expect(page.locator('.markdown-body')).toBeVisible();
 }
 
+test('checkbox source lines count lone carriage returns and deeply nested quotes', async ({ page }) => {
+  const github = new StandInGitHub({ files: new Map([['Folder/Read me.md', 'intro\rmore\n\n- item\n    > - [ ] nested']]) });
+  await openNote(page, github, 'Folder/Read me.md');
+  await page.getByRole('checkbox').click();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('checkbox')).toBeChecked();
+  expect(github.files.get('Folder/Read me.md')).toBe('intro\rmore\n\n- item\n    > - [x] nested');
+});
+
 test('ticking tasks updates only their source markers, keeps a draft for Edit, then saves once', async ({ page }) => {
   const original = '# Tasks\n\n- [ ] repeated\n- [ ] repeated\n';
   const github = new StandInGitHub({ files: new Map([['Tasks.md', original]]) });

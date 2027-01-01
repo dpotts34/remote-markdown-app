@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from 'preact/hooks';
-import { childrenOf, type NoteFile } from '../files/file-list';
+import { childrenOf, isHidden, type NoteFile } from '../files/file-list';
 import { INITIAL_VISIBLE_ROWS, readVisibleRows, saveVisibleRows } from '../routes/list-depth';
 
 interface Props {
@@ -23,7 +23,8 @@ export function FolderScreen({ files, path, showHidden, onOpen, onBack, onCreate
   const drafts = [...draftPaths].filter(draftPath => !files.some(file => file.path === draftPath)).map(draftPath => ({
     path: draftPath, name: draftPath.slice(draftPath.lastIndexOf('/') + 1).replace(/\.md$/i, ''), type: 'blob' as const, sha: '',
   }));
-  const children = childrenOf([...files, ...drafts], path, showHidden);
+  const visibleFiles = showHidden ? files : files.filter(file => !isHidden(file.path));
+  const children = childrenOf([...visibleFiles, ...drafts], path, true);
   const crumbs = path ? path.split('/') : [];
   const parent = crumbs.slice(0, -1).join('/');
   return <>

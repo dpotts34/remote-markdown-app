@@ -24,8 +24,9 @@ interface RouteProps {
 
 function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }: RouteProps) {
   const { files, truncated, refreshVersion, refreshing, changed, refreshError, pullPrompt, refresh, recordSave } = useRepositoryFileList();
-  const draftPaths = new Set(listDrafts().filter(draft => {
-    if (draft.repo !== settings.repo) return false;
+  const repoDrafts = listDrafts().filter(draft => draft.repo === settings.repo);
+  const draftPaths = new Set(repoDrafts.map(draft => draft.path));
+  const newDraftPaths = new Set(repoDrafts.filter(draft => {
     const saved = readDraft(draft.repo, draft.path);
     return saved?.baseSha === null && saved.sha === '';
   }).map(draft => draft.path));
@@ -38,7 +39,7 @@ function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }
       dispatchEvent(new HashChangeEvent('hashchange'));
     } else routeToCreate(folder, title);
   };
-  const draftAsCreate = route.screen === 'note' && draftPaths.has(route.path);
+  const draftAsCreate = route.screen === 'note' && newDraftPaths.has(route.path);
   const createFolder = route.screen === 'create'
     ? route.folder
     : draftAsCreate && route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
@@ -67,7 +68,7 @@ function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }
             const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
             goBack(() => routeTo('folder', parent));
           }} />
-        : <SearchScreen files={files} query={route.screen === 'search' ? route.query : ''} folder={route.screen === 'search' ? route.folder : route.screen === 'folder' ? route.path : ''} showHidden={settings.showHidden} onHiddenChange={showHidden => onSettings({ ...settings, showHidden })} onQueryChange={onQueryChange} onCreate={folder => routeToCreate(folder)} draftPaths={draftPaths} onOpen={(nextPath, isFolder) => draftPaths.has(nextPath) ? createForPath(nextPath) : routeTo(isFolder ? 'folder' : nextPath.toLowerCase().endsWith('.pdf') ? 'pdf' : /\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|heic)$/i.test(nextPath) ? 'image' : 'note', nextPath)} refreshing={refreshing} changed={changed} refreshError={refreshError} pullPrompt={pullPrompt} refresh={refresh} />}
+        : <SearchScreen files={files} query={route.screen === 'search' ? route.query : ''} folder={route.screen === 'search' ? route.folder : route.screen === 'folder' ? route.path : ''} showHidden={settings.showHidden} onHiddenChange={showHidden => onSettings({ ...settings, showHidden })} onQueryChange={onQueryChange} onCreate={folder => routeToCreate(folder)} draftPaths={draftPaths} onOpen={(nextPath, isFolder) => newDraftPaths.has(nextPath) ? createForPath(nextPath) : routeTo(isFolder ? 'folder' : nextPath.toLowerCase().endsWith('.pdf') ? 'pdf' : /\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|heic)$/i.test(nextPath) ? 'image' : 'note', nextPath)} refreshing={refreshing} changed={changed} refreshError={refreshError} pullPrompt={pullPrompt} refresh={refresh} />}
   </>;
 }
 

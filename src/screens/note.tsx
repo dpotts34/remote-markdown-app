@@ -2,10 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { getBlob, GitHubError } from '../github/api';
 import { observeAttachments } from '../attachments/lazy-attachments';
 import { isTextFile, type NoteFile } from '../files/file-list';
-import { readDraft, removeDraft, restoreLineEndings, writeDraft, type NoteDraft } from '../edit/drafts';
+import { draftStorageKey, readDraft, removeDraft, restoreLineEndings, writeDraft, type NoteDraft } from '../edit/drafts';
 import { waitForRunningSave } from '../edit/save';
 import { ConflictScreen } from '../edit/conflict-screen';
 import { saveResolvingConflicts } from '../edit/resolve-save';
+import { combineLines } from '../edit/merge';
 import { saveNewDraft } from '../edit/create-note';
 import { diagramEnricher } from '../markdown/diagram-enricher';
 import { headingId } from '../markdown/heading-id';
@@ -64,6 +65,16 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
   const attachmentUrls = useRef(new Map<string, string>());
   const noteCache = useRef(new Map<string, Promise<string>>());
   const latestFiles = useRef(files);
+  useEffect(() => {
+    const draftKey = draftStorageKey(settings.repo, path);
+    const updateFromStorage = (event: StorageEvent) => {
+      if (event.key !== draftKey && event.key !== `${draftKey}:base`) return;
+      const latest = readDraft(settings.repo, path);
+      setState(current => current.path === path && current.status === 'ready' ? { ...current, draft: latest } : current);
+    };
+    window.addEventListener('storage', updateFromStorage);
+    return () => window.removeEventListener('storage', updateFromStorage);
+  }, [settings.repo, path]);
   useEffect(() => () => {
     for (const url of attachmentUrls.current.values()) URL.revokeObjectURL(url);
     attachmentUrls.current.clear();
@@ -278,6 +289,8 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
     try {
       outcome = await saveResolvingConflicts(draft, settings.token, onSaved);
     } catch (error) {
+      const latest = readDraft(settings.repo, path);
+      setState(current => current.path === path && current.status === 'ready' ? { ...current, draft: latest } : current);
       if (error instanceof GitHubError && error.status === 404) {
         setDeleted(true);
         setMessage('This note was deleted on GitHub. Your draft is safe on this device.');
@@ -289,8 +302,33 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
       return;
     }
     const { result, draft: resolvedDraft, combined: autoCombined } = outcome;
+    if (result.type === 'saved') {
+      const latest = readDraft(settings.repo, path);
+      if (latest && latest.text !== result.sentText) {
+        const typed = combineLines(result.sentText, latest.text, result.text);
+        if (typed.conflicts.length) {
+          const conflictDraft: NoteDraft = {
+            ...latest,
+            baseText: result.sentText,
+            baseSha: result.sha,
+            sha: result.sha,
+            conflict: {
+              currentText: result.text,
+              currentSha: result.sha,
+              draftText: latest.text,
+              choices: typed.conflicts.map(() => null),
+            },
+          };
+          writeDraft(conflictDraft);
+        } else {
+          writeDraft({ ...latest, text: typed.text, baseText: result.text, baseSha: result.sha, sha: result.sha, conflict: undefined, lastSentHash: undefined });
+        }
+      }
+    }
+    const storedDraft = readDraft(settings.repo, path);
+    setState(current => current.path === path && current.status === 'ready' ? { ...current, draft: storedDraft } : current);
     if (result.type === 'conflict' && resolvedDraft.conflict) {
-      setState(current => current.path === path && current.status === 'ready' ? { ...current, draft: resolvedDraft, message: 'Resolve the overlapping changes. Your draft is safe.' } : current);
+      setState(current => current.path === path && current.status === 'ready' ? { ...current, draft: storedDraft ?? resolvedDraft, message: 'Resolve the overlapping changes. Your draft is safe.' } : current);
       setEditing(false);
       setMessage('Resolve the overlapping changes. Your draft is safe.');
     } else if (result.type === 'saved') {
@@ -317,9 +355,18 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
       setState(current => current.path === path && current.status === 'ready' ? { ...current, message: deletedMessage, draft: readDraft(settings.repo, path) } : current);
       setMessage(deletedMessage);
     }
-    else if (result.type === 'permission') setMessage('This token cannot save changes. Check that it has Contents write access. Your draft is safe.');
-    else if (result.type === 'rejected') setMessage('GitHub rejected this save. Your draft is safe; check the file and try again.');
-    else setMessage(failureMessage(result.type === 'failed' ? result.error : null, 'save'));
+    else if (result.type === 'permission') {
+      setState(current => current.path === path && current.status === 'ready' ? { ...current, draft: storedDraft } : current);
+      setMessage('This token cannot save changes. Check that it has Contents write access. Your draft is safe.');
+    }
+    else if (result.type === 'rejected') {
+      setState(current => current.path === path && current.status === 'ready' ? { ...current, draft: storedDraft } : current);
+      setMessage('GitHub rejected this save. Your draft is safe; check the file and try again.');
+    }
+    else {
+      setState(current => current.path === path && current.status === 'ready' ? { ...current, draft: storedDraft } : current);
+      setMessage(failureMessage(result.type === 'failed' ? result.error : null, 'save'));
+    }
     setSaving(false);
   }
 

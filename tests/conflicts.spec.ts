@@ -76,6 +76,38 @@ test('keeping both conflicting versions keeps both changes', async ({ page }) =>
   await expect(page.locator('.markdown-body')).toContainText('GitHub quote');
 });
 
+test('hand-edited conflict results still ask before choosing a side after reload', async ({ page }) => {
+  const github = new StandInGitHub();
+  await openNote(page, github);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  const original = await page.getByLabel('Note text').inputValue();
+  await page.getByLabel('Note text').fill(original.replace('a note quote', 'my quote'));
+  github.changeFromElsewhere('Folder/Read me.md', original.replace('a note quote', 'GitHub quote'));
+  await page.getByRole('button', { name: 'Save' }).click();
+  const result = page.getByLabel('Combined note text');
+  await result.fill('Hand-edited final text');
+  await page.reload();
+  await expect(page.getByLabel('Combined note text')).toHaveValue('Hand-edited final text');
+  page.once('dialog', dialog => { void dialog.dismiss(); });
+  await page.getByRole('button', { name: 'Keep GitHub' }).click();
+  await expect(page.getByLabel('Combined note text')).toHaveValue('Hand-edited final text');
+  await expect(page.getByRole('button', { name: 'Save resolved note' })).toBeEnabled();
+});
+
+test('choosing a conflict preserves text containing a Unicode line separator', async ({ page }) => {
+  const original = 'Important start\u2028pasted rest\nshared';
+  const github = new StandInGitHub({ files: new Map([['Folder/Read me.md', original]]) });
+  await openNote(page, github);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Note text').fill('Important start\u2028pasted rest\nmy version');
+  github.changeFromElsewhere('Folder/Read me.md', 'Important start\u2028pasted rest\nGitHub version');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Keep yours' }).click();
+  await page.getByRole('button', { name: 'Save resolved note' }).click();
+  expect(github.files.get('Folder/Read me.md')).toContain('Important start\u2028pasted rest');
+  expect(github.files.get('Folder/Read me.md')).toContain('my version');
+});
+
 test('whole-result edits are not replaced without confirmation', async ({ page }) => {
   const github = new StandInGitHub();
   await openNote(page, github);

@@ -1,6 +1,6 @@
 import { getFile, GitHubError } from '../github/api';
 import { combineLines } from './merge';
-import { readDraft, writeDraft, type NoteDraft } from './drafts';
+import { readDraft, restoreLineEndings, writeDraft, type NoteDraft } from './drafts';
 import { saveDraft, type SaveResult, type UpdateFileSha } from './save';
 
 export interface ResolveSaveResult {
@@ -49,7 +49,7 @@ export async function saveResolvingConflicts(draft: NoteDraft, token: string, up
       working = unresolved;
       break;
     }
-    const merged = combineLines(latest.baseText, latest.text, current.text);
+    const merged = combineLines(latest.baseText, restoreLineEndings(latest.baseText, latest.text), current.text);
     if (merged.conflicts.length) {
       const unresolved: NoteDraft = { ...latest, conflict: {
         currentText: current.text,

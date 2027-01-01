@@ -65,11 +65,11 @@ function saved(draft: NoteDraft, text: string, sha: string, sentText: string, up
   return { type: 'saved', text, sha, sentText };
 }
 
-async function performSave(draft: NoteDraft, token: string, updateFileSha: UpdateFileSha): Promise<SaveResult> {
+async function performSave(draft: NoteDraft, token: string, updateFileSha: UpdateFileSha, retryUnchanged409 = true): Promise<SaveResult> {
   if (draft.baseSha !== draft.sha) return { type: 'conflict' };
   let working = draft;
   let serialized = restoreLineEndings(working.baseText, working.text);
-  if (serialized === working.baseText) {
+  if (serialized === working.baseText && !working.lastSentHash) {
     removeDraft(working.repo, working.path);
     return { type: 'unchanged' };
   }
@@ -120,6 +120,7 @@ async function performSave(draft: NoteDraft, token: string, updateFileSha: Updat
         return performSave(rebased, token, updateFileSha);
       }
       if (current.sha !== working.sha) return { type: 'conflict' };
+      if (error.status === 409 && retryUnchanged409) return performSave(working, token, updateFileSha, false);
       if (error.status === 422) return { type: 'rejected' };
       return { type: 'permission' };
     } catch (readError) {

@@ -31,8 +31,11 @@ export function SearchScreen({ files, query, folder, showHidden, onHiddenChange,
     finishScrollRestore();
   }, [query, folder]);
   const term = query.trim().toLocaleLowerCase();
+  const draftFiles: NoteFile[] = [...draftPaths]
+    .filter(path => !files.some(file => file.path === path))
+    .map(path => ({ path, name: path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, ''), type: 'blob', sha: '' }));
   const matches = term
-    ? files.filter(file => file.type === 'blob' && file.path.toLowerCase().endsWith('.md') && (showHidden || !isHidden(file.path)) && file.name.toLocaleLowerCase().includes(term))
+    ? [...files, ...draftFiles].filter(file => file.type === 'blob' && file.path.toLowerCase().endsWith('.md') && (showHidden || draftPaths.has(file.path) || !isHidden(file.path)) && file.name.toLocaleLowerCase().includes(term))
       .sort((left, right) => {
         const leftName = left.name.toLocaleLowerCase();
         const rightName = right.name.toLocaleLowerCase();
@@ -50,7 +53,7 @@ export function SearchScreen({ files, query, folder, showHidden, onHiddenChange,
         <ul class="file-list search-results">{matches.slice(0, visibleCount).map(file => {
           const name = file.name;
           const folder = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : 'Notes repository';
-          return <li key={file.path}><a href={`#/note/${encodeURIComponent(file.path)}`} onClick={event => { event.preventDefault(); onOpen(file.path, false); }}><span class="file-icon" aria-hidden="true">▤</span><span class="search-result-label"><strong>{name}</strong><small>{folder}</small></span><span class="chevron" aria-hidden="true">›</span></a></li>;
+          return <li key={file.path}><a href={`#/note/${encodeURIComponent(file.path)}`} onClick={event => { event.preventDefault(); onOpen(file.path, false); }}><span class="file-icon" aria-hidden="true">▤</span><span class="search-result-label"><strong>{name}{draftPaths.has(file.path) && <small class="draft-label">Draft</small>}</strong><small>{folder}</small></span><span class="chevron" aria-hidden="true">›</span></a></li>;
         })}</ul>
         {matches.length > visibleCount && <button class="more-items" onClick={() => setVisibleCount(count => {
           const next = count + INITIAL_VISIBLE_ROWS;

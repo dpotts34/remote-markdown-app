@@ -11,13 +11,13 @@ export interface NoteDraft {
 
 const memoryDrafts = new Map<string, NoteDraft>();
 
-function key(repo: string, path: string): string {
+export function draftStorageKey(repo: string, path: string): string {
   return `remote-markdown-draft:${encodeURIComponent(repo)}:${encodeURIComponent(path)}`;
 }
 
 function readStored(repo: string, path: string): Omit<NoteDraft, 'baseText' | 'baseSha'> | null {
   try {
-    const value = localStorage.getItem(key(repo, path));
+    const value = localStorage.getItem(draftStorageKey(repo, path));
     if (!value) return null;
     const draft = JSON.parse(value) as Omit<NoteDraft, 'baseText' | 'baseSha'>;
     return draft.repo === repo && draft.path === path && typeof draft.text === 'string' && typeof draft.sha === 'string'
@@ -28,13 +28,19 @@ function readStored(repo: string, path: string): Omit<NoteDraft, 'baseText' | 'b
   }
 }
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', event => {
+    if (event.key?.startsWith('remote-markdown-draft:')) memoryDrafts.delete(event.key.replace(/:base$/, ''));
+  });
+}
+
 export function readDraft(repo: string, path: string): NoteDraft | null {
-  const memory = memoryDrafts.get(key(repo, path));
+  const memory = memoryDrafts.get(draftStorageKey(repo, path));
   if (memory) return memory;
   const stored = readStored(repo, path);
   if (!stored) return null;
   try {
-    const value = localStorage.getItem(`${key(repo, path)}:base`);
+    const value = localStorage.getItem(`${draftStorageKey(repo, path)}:base`);
     if (value === null) return { ...stored, baseText: '', baseSha: null };
     const base = JSON.parse(value) as { sha?: unknown; text?: unknown };
     if (typeof base.text !== 'string' || typeof base.sha !== 'string') {
@@ -47,7 +53,7 @@ export function readDraft(repo: string, path: string): NoteDraft | null {
 }
 
 export function writeDraft(draft: NoteDraft): boolean {
-  const draftKey = key(draft.repo, draft.path);
+  const draftKey = draftStorageKey(draft.repo, draft.path);
   memoryDrafts.set(draftKey, draft);
   try {
     const previous = readStored(draft.repo, draft.path);
@@ -71,7 +77,7 @@ export function updateDraft(repo: string, path: string, changes: Partial<Pick<No
 }
 
 export function removeDraft(repo: string, path: string): boolean {
-  const draftKey = key(repo, path);
+  const draftKey = draftStorageKey(repo, path);
   memoryDrafts.delete(draftKey);
   try {
     localStorage.removeItem(draftKey);
@@ -83,7 +89,7 @@ export function removeDraft(repo: string, path: string): boolean {
 }
 export function listDrafts(): Array<{ repo: string; path: string }> {
   const drafts = new Map<string, { repo: string; path: string }>();
-  for (const draft of memoryDrafts.values()) drafts.set(key(draft.repo, draft.path), { repo: draft.repo, path: draft.path });
+  for (const draft of memoryDrafts.values()) drafts.set(draftStorageKey(draft.repo, draft.path), { repo: draft.repo, path: draft.path });
   try {
     for (let index = 0; index < localStorage.length; index += 1) {
       const storageKey = localStorage.key(index);
@@ -210,8 +216,8 @@ export function restoreLineEndings(baseText: string, editedText: string): string
   return bom + edited.map((line, index) => {
     let ending: string;
     if (!line.ending) ending = '';
-    else if (index < prefix) ending = base[index].ending || fallback;
-    else if (index >= editedEnd) ending = base[baseEnd + index - editedEnd].ending || fallback;
+    else if (index < prefix) ending = base[index].ending || line.ending || fallback;
+    else if (index >= editedEnd) ending = base[baseEnd + index - editedEnd].ending || line.ending || fallback;
     else ending = mapped.get(index) || (leftCount === rightCount ? base[index].ending : '') || fallback;
     // A lone CR, then an empty line ending in LF, would read back as one CRLF and lose the empty line.
     if (previousEnding === '\r' && !line.text && ending === '\n') ending = '\r';

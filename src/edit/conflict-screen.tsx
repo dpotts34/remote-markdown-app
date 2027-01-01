@@ -17,18 +17,18 @@ export function ConflictScreen({ draft, onDraft, onSave, onDiscard, saving }: Pr
   const merge = combineLines(draft.baseText, conflict?.draftText ?? draft.text, currentText);
   const parts = unknownBase ? [{ start: 0, end: 1, yours: conflict?.draftText ?? draft.text, theirs: currentText, yoursContext: conflict?.draftText ?? draft.text, theirsContext: currentText }] : merge.conflicts;
   const choices = conflict?.choices ?? parts.map(() => null);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(choices.includes('edit'));
   const decided = editing || choices.length === 0 || choices.every(choice => choice !== null);
 
 
   function choose(index: number, choice: 'yours' | 'theirs' | 'both') {
     if (editing && !window.confirm('Replace your whole-result edits with this choice?')) return;
     setEditing(false);
-    const next = [...choices];
+    const next = choices.map((current, choiceIndex) => choiceIndex !== index && current === 'edit' ? null : current);
     next[index] = choice;
     const selected = combineLines(draft.baseText, conflict?.draftText ?? draft.text, currentText);
     const selectedParts = unknownBase ? [{ start: 0, end: 1, yours: conflict?.draftText ?? draft.text, theirs: currentText }] : selected.conflicts;
-    const lineParts = selected.text.match(/.*?(?:\r\n|\r|\n|$)/g)?.filter(Boolean) ?? [];
+    const lineParts = selected.text.match(/[^\r\n]*?(?:\r\n|\r|\n|$)/g)?.filter(Boolean) ?? [];
     let text = selected.text;
     for (let i = selectedParts.length - 1; i >= 0; i--) {
       const part = selectedParts[i];
