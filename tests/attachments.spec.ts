@@ -34,9 +34,10 @@ test('missing and unsupported image embeds show a filename placeholder', async (
   await expect(page.getByText('Missing or unsupported attachment: sound.mp3')).toBeVisible();
 });
 test('folders list supported images and PDFs', async ({ page }) => {
+  const pdf = makePdf();
   const github = new StandInGitHub({ files: new Map<string, string | Uint8Array>([
     ['Folder/picture.png', Uint8Array.from([1, 2, 3])],
-    ['Folder/guide.pdf', '%PDF-1.4 sample'],
+    ['Folder/guide.pdf', pdf],
   ]) });
   await github.install(page);
   await page.goto('/');
@@ -47,4 +48,27 @@ test('folders list supported images and PDFs', async ({ page }) => {
   await page.evaluate(() => { location.hash = '#/folder/Folder'; });
   await expect(page.getByRole('link', { name: /picture\.png/ })).toBeVisible();
   await expect(page.getByRole('link', { name: /guide\.pdf/ })).toBeVisible();
+  await page.getByRole('link', { name: /guide\.pdf/ }).click();
+  await expect(page.getByRole('heading', { name: 'guide.pdf' })).toBeVisible();
+  await expect(page.locator('.pdf-page canvas')).toBeVisible();
 });
+
+function makePdf(): string {
+  const content = 'BT /F1 18 Tf 30 350 Td (Reading sample PDF) Tj ET';
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  objects.forEach((object, index) => {
+    offsets.push(pdf.length);
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${offsets.length}\n0000000000 65535 f \n${offsets.slice(1).map(offset => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return pdf;
+}

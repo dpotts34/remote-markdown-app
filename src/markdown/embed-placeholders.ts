@@ -10,7 +10,13 @@ export function embedPlaceholders(md: MarkdownIt): void {
     const split = raw.lastIndexOf('|');
     const target = (split < 0 ? raw : raw.slice(0, split)).trim();
     const size = split < 0 ? '' : raw.slice(split + 1).trim();
-    if (!silent) {
+    if (!silent && /\.pdf$/i.test(target.split('#', 1)[0])) {
+      const link = state.push('link_open', 'a', 1);
+      link.attrSet('href', target);
+      link.attrSet('class', 'internal-link');
+      state.push('text', '', 0).content = target;
+      state.push('link_close', 'a', -1);
+    } else if (!silent) {
       const image = state.push('image', 'img', 0);
       image.attrSet('src', target);
       image.attrSet('alt', target);

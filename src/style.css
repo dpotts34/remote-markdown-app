@@ -85,6 +85,16 @@ button:disabled { opacity: .65; cursor: wait; }
 .note-header { align-items: flex-start; margin-bottom: 20px; }
 .note-header h1 { overflow-wrap: anywhere; font-size: clamp(1.5rem, 6vw, 2rem); }
 .markdown-body { color: var(--text); line-height: 1.65; overflow-wrap: anywhere; }
+.markdown-body img { max-width: 100%; height: auto; vertical-align: middle; }
+.markdown-body .private-attachment { min-width: 2rem; min-height: 2rem; background: var(--surface-raised); }
+.pdf-panel { padding-bottom: 14px; }
+.pdf-header { margin-bottom: 8px; }
+.pdf-controls { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 8px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.pdf-controls button { min-width: 40px; min-height: 40px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-raised); color: var(--text); font-size: 1.3rem; }
+.pdf-pages { display: grid; justify-content: center; gap: 14px; overflow: auto; padding: 12px 0; }
+.pdf-page { min-height: 260px; display: grid; place-items: start center; background: var(--surface-raised); box-shadow: 0 2px 10px rgb(0 0 0 / 14%); }
+.pdf-page canvas { display: block; max-width: 100%; height: auto; }
+
 .markdown-body h1, .markdown-body h2, .markdown-body h3 { line-height: 1.25; margin: 1.5em 0 .55em; }
 .markdown-body h1:first-child, .markdown-body h2:first-child, .markdown-body h3:first-child { margin-top: 0; }
 .markdown-body p, .markdown-body ul, .markdown-body ol, .markdown-body blockquote { margin: .8em 0; }

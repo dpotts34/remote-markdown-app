@@ -5,6 +5,7 @@ import { readRoute, routeTo, type Route } from '../routes/router';
 import { goBack, observeScrollPositions } from '../routes/scroll';
 import { readSettings, saveSettings, type SavedSettings } from '../session/settings';
 import { NoteScreen } from './note';
+import { PdfScreen } from './pdf';
 import { SearchScreen } from './search';
 import { SessionScreen } from './session';
 
@@ -24,7 +25,12 @@ function RouteScreen({ settings, route, onSettings, onQueryChange }: RouteProps)
           const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
           goBack(() => routeTo('folder', parent));
         }} />
-      : <SearchScreen files={files} query={route.screen === 'search' ? route.query : ''} folder={route.screen === 'folder' ? route.path : ''} showHidden={settings.showHidden} onHiddenChange={showHidden => onSettings({ ...settings, showHidden })} onQueryChange={onQueryChange} onOpen={(nextPath, isFolder) => routeTo(isFolder ? 'folder' : 'note', nextPath)} />}
+      : route.screen === 'pdf'
+        ? <PdfScreen settings={settings} files={files} path={route.path} onBack={() => {
+            const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
+            goBack(() => routeTo('folder', parent));
+          }} />
+        : <SearchScreen files={files} query={route.screen === 'search' ? route.query : ''} folder={route.screen === 'folder' ? route.path : ''} showHidden={settings.showHidden} onHiddenChange={showHidden => onSettings({ ...settings, showHidden })} onQueryChange={onQueryChange} onOpen={(nextPath, isFolder) => routeTo(isFolder ? 'folder' : nextPath.toLowerCase().endsWith('.pdf') ? 'pdf' : 'note', nextPath)} />}
   </>;
 }
 

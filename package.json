@@ -14,6 +14,7 @@
     "dompurify": "^3.2.6",
     "markdown-it": "^14.1.0",
     "markdown-it-task-lists": "^2.1.1",
+    "pdfjs-dist": "4.10.38",
     "pele": "1.13.0",
     "preact": "^10.26.9",
     "temml": "0.14.1"
