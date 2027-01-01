@@ -41,14 +41,19 @@ test('search results strip Markdown extensions and sort exact, prefix, then rema
 test('clearing search restores its originating folder and browser back leaves search', async ({ page }) => {
   await connected(page);
   await page.getByRole('link', { name: 'Folder' }).click();
-  await page.getByRole('searchbox', { name: 'Find a note' }).fill('child');
+  const search = page.getByRole('searchbox', { name: 'Find a note' });
+  await search.fill('c');
+  await search.fill('ch');
+  await search.fill('child');
   await expect(page.getByRole('link', { name: /Child.*Nested/ })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('link', { name: 'Read me' })).toBeVisible();
   await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/folder/Folder');
 
-  await page.getByRole('searchbox', { name: 'Find a note' }).fill('child');
-  await page.getByRole('searchbox', { name: 'Find a note' }).fill('');
+  await search.fill('c');
+  await search.fill('ch');
+  await search.fill('child');
+  await search.fill('');
   await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/folder/Folder');
   await expect(page.getByRole('link', { name: 'Read me' })).toBeVisible();
 });
@@ -191,6 +196,7 @@ test('folders and search stay responsive across 3,000 notes', async ({ page }) =
   expect((await firstMore.boundingBox())!.y).toBeGreaterThan((await lastVisibleRow.boundingBox())!.y);
   await expect(page.locator('.file-list li')).toHaveCount(100);
   await expect(page.getByText('Showing 100 of 3000 items')).toBeVisible();
+
   await page.getByRole('button', { name: 'Show more items' }).click();
   await expect(page.locator('.file-list li')).toHaveCount(200);
   const searchStarted = Date.now();
@@ -199,6 +205,7 @@ test('folders and search stay responsive across 3,000 notes', async ({ page }) =
   expect(Date.now() - searchStarted).toBeLessThan(2500);
   await page.getByRole('searchbox', { name: 'Find a note' }).fill('0');
   await expect(page.locator('.search-results li')).toHaveCount(100);
+
   await expect(page.getByRole('button', { name: 'Show more results' })).toBeVisible();
   const moreResults = page.getByRole('button', { name: 'Show more results' });
   const lastResult = page.locator('.search-results li').last();
