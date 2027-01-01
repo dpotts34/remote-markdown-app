@@ -29,24 +29,24 @@ function existingTitle(files: NoteFile[], folder: string, title: string): boolea
 export function CreateNoteScreen({ settings, files, folder: initialFolder, title: initialTitle, onBack, onSaved }: Props) {
   const [folder, setFolder] = useState(initialFolder);
   const [title, setTitle] = useState(initialTitle ?? '');
-  const existingDraft = initialTitle ? readDraft(settings.repo, `${initialFolder ? `${initialFolder}/` : ''}${initialTitle}.md`) : null;
-  const [draftPath, setDraftPath] = useState(existingDraft?.baseSha === null ? existingDraft.path : '');
-  const [text, setText] = useState(existingDraft?.baseSha === null ? existingDraft.text : '');
+  const savedDraft = initialTitle ? readDraft(settings.repo, `${initialFolder ? `${initialFolder}/` : ''}${initialTitle}.md`) : null;
+  const existingDraft = savedDraft?.baseSha === null && savedDraft.sha === '' ? savedDraft : null;
+  const [draftPath, setDraftPath] = useState(existingDraft?.path ?? '');
+  const [text, setText] = useState(existingDraft?.text ?? '');
   const [renameFrom, setRenameFrom] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [storageError, setStorageError] = useState(false);
-  const [conflicted, setConflicted] = useState(Boolean(existingDraft?.baseSha === null && initialTitle && existingTitle(files, initialFolder, initialTitle)));
+  const [conflicted, setConflicted] = useState(Boolean(existingDraft && initialTitle && existingTitle(files, initialFolder, initialTitle)));
   const allFolders = [...new Set(['', initialFolder, ...files.filter(file => file.type === 'tree').map(file => file.path)])];
   const folders = [initialFolder, ...allFolders.filter(value => value !== initialFolder).sort((a, b) => a.localeCompare(b))];
   const problem = titleProblem(title);
   const targetPath = `${folder ? `${folder}/` : ''}${title}.md`;
-  const duplicate = !problem && (existingTitle(files, folder, title) || targetPath === renameFrom);
+  const duplicate = !problem && (existingTitle(files, folder, title) || Boolean(renameFrom && readDraft(settings.repo, targetPath)));
 
   function startEditing() {
-    const path = `${folder ? `${folder}/` : ''}${title}.md`;
-    const draft = createDraft(settings.repo, path);
+    const draft = createDraft(settings.repo, targetPath);
     const starting = draft.text ? draft : { ...draft, text };
     const stored = writeDraft(starting);
     setStorageError(!stored);
@@ -55,7 +55,7 @@ export function CreateNoteScreen({ settings, files, folder: initialFolder, title
       removeDraft(settings.repo, renameFrom);
       setRenameFrom('');
     }
-    setDraftPath(path);
+    setDraftPath(targetPath);
     setText(starting.text);
     setConflicted(false);
     setMessage('');
@@ -100,7 +100,7 @@ export function CreateNoteScreen({ settings, files, folder: initialFolder, title
     }} aria-label="Back">‹</button><h1>{title}</h1></header>
     <p class="draft-indicator">New note draft</p>
     <label class="editor-label" for="note-text">Note text</label>
-    <div class="edit-actions"><button onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button></div>
+    <div class="edit-actions"><button onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button><button class="secondary-button" onClick={() => setConfirmDiscard(true)} disabled={saving}>Discard</button></div>
     <textarea id="note-text" aria-label="Note text" value={text} onInput={event => persist((event.currentTarget as HTMLTextAreaElement).value)} />
     {storageError && <p role="alert" class="error">Could not keep this draft on your phone. Free storage space or check browser storage settings.</p>}
     {message && <p role="status">{message}</p>}
@@ -109,7 +109,6 @@ export function CreateNoteScreen({ settings, files, folder: initialFolder, title
       setTitle(draftPath.slice(draftPath.lastIndexOf('/') + 1).replace(/\.md$/i, ''));
       setDraftPath('');
     }}>Choose another name</button></>}
-    <button class="secondary-button" onClick={() => setConfirmDiscard(true)}>Discard</button>
     {confirmDiscard && <div role="dialog" aria-modal="true" aria-labelledby="discard-heading" class="confirm-dialog">
       <h2 id="discard-heading">Discard this draft?</h2>
       <p>This permanently removes the draft from this phone.</p>

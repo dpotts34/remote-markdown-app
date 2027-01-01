@@ -23,7 +23,7 @@ interface RouteProps {
 }
 
 function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }: RouteProps) {
-  const { files, truncated, refreshVersion, refreshing, changed, refreshError, pullPrompt, refresh, updateSha, addFile } = useRepositoryFileList();
+  const { files, truncated, refreshVersion, refreshing, changed, refreshError, pullPrompt, refresh, recordSave } = useRepositoryFileList();
   const draftPaths = new Set(listDrafts().filter(draft => {
     if (draft.repo !== settings.repo) return false;
     const saved = readDraft(draft.repo, draft.path);
@@ -48,8 +48,8 @@ function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }
   return <>
     {truncated && <p role="alert" class="error incomplete-warning">GitHub returned an incomplete file list. Some notes or folders may be missing.</p>}
     {route.screen === 'create' || draftAsCreate
-      ? <CreateNoteScreen key={`${createFolder}/${createTitle ?? ''}`} settings={settings} files={files} folder={createFolder} title={createTitle} onBack={() => routeTo('folder', createFolder)} onSaved={(path, sha, commit) => {
-          addFile(path, sha, commit);
+      ? <CreateNoteScreen key={`${createFolder}/${createTitle ?? ''}`} settings={settings} files={files} folder={createFolder} title={createTitle} onBack={() => goBack(() => routeTo('folder', createFolder))} onSaved={(path, sha, commit) => {
+          recordSave(path, sha, commit);
           routeToSavedNote(path);
         }} />
       : route.screen === 'image'
@@ -58,7 +58,7 @@ function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }
           goBack(() => routeTo('folder', parent));
         }} />
       : route.screen === 'note'
-      ? <NoteScreen key={route.path} settings={settings} files={files} path={route.path} refreshVersion={refreshVersion} heading={route.heading} retrySignal={retrySignal} refreshing={refreshing} changed={changed} refreshError={refreshError} pullPrompt={pullPrompt} refresh={refresh} onCreate={createForPath} onOpen={nextPath => routeTo('note', nextPath)} onSaved={updateSha} onBack={() => {
+      ? <NoteScreen key={route.path} settings={settings} files={files} path={route.path} refreshVersion={refreshVersion} heading={route.heading} retrySignal={retrySignal} refreshing={refreshing} changed={changed} refreshError={refreshError} pullPrompt={pullPrompt} refresh={refresh} onCreate={createForPath} onOpen={nextPath => routeTo('note', nextPath)} onSaved={recordSave} onBack={() => {
           const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
           goBack(() => routeTo('folder', parent));
         }} />

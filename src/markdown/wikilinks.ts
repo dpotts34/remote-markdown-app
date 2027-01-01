@@ -1,5 +1,5 @@
 import type MarkdownIt from 'markdown-it';
-import { noteRoute, resolveAttachmentLink, resolveNoteLink } from './resolve-note-link';
+import { noteRoute, resolveAttachmentLink, resolveNoteLink, suggestNotePath } from './resolve-note-link';
 import type { NoteFile } from '../files/file-list';
 
 export function wikilinks(md: MarkdownIt): void {
@@ -26,7 +26,8 @@ export function wikilinks(md: MarkdownIt): void {
     if (attachment) {
       const route = `#/${isPdf ? 'pdf' : 'image'}/${encodeURIComponent(resolved?.path ?? requestedPath)}${isPdf && fragment && /^page=\d+$/i.test(fragment) ? `?${fragment}` : ''}`;
       open.attrSet('href', route);
-    } else open.attrSet('href', resolved ? noteRoute(resolved.path, resolved.heading) : noteRoute(target));
+    } else if (resolved) open.attrSet('href', noteRoute(resolved.path, resolved.heading));
+    else open.attrSet('href', noteRoute(context.files && context.currentPath ? suggestNotePath(target, context.files, context.currentPath) : target));
     open.attrSet('class', resolved ? 'internal-link' : 'internal-link is-missing');
     state.push('text', '', 0).content = label;
     state.push('link_close', 'a', -1);

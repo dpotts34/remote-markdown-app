@@ -85,6 +85,7 @@ test('a missing note can be created and a path collision keeps a draft that can 
   await page.getByRole('button', { name: 'Create note' }).click();
   await expect(page.getByLabel('Note text')).toHaveValue('my new text');
   await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('link', { name: 'Folder', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Different name Draft' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'New note Draft' })).toHaveCount(0);
 });
@@ -181,13 +182,13 @@ test('a folder-qualified faded link creates its target folder and note', async (
   await page.getByRole('link', { name: 'Read me' }).click();
   await page.getByRole('link', { name: 'Missing folder/New note' }).click();
   await page.getByRole('button', { name: 'Create note' }).click();
-  await expect(page.getByLabel('Folder')).toHaveValue('Missing folder');
+  await expect(page.getByLabel('Folder')).toHaveValue('Folder/Missing folder');
   await expect(page.getByLabel('Title')).toHaveValue('New note');
   await page.getByRole('button', { name: 'Create note' }).click();
   await page.getByLabel('Note text').fill('followed the link');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('heading', { name: 'New note' })).toBeVisible();
-  expect(github.files.get('Missing folder/New note.md')).toBe('followed the link');
+  expect(github.files.get('Folder/Missing folder/New note.md')).toBe('followed the link');
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(page.getByRole('heading', { name: 'Read me' })).toBeVisible();
   await expect(page.locator('a.internal-link')).toHaveClass(/internal-link/);
@@ -231,4 +232,65 @@ test('refresh leaves an open new-note draft untouched', async ({ page }) => {
   await page.getByRole('link', { name: 'Refreshing draft Draft' }).click();
   await refreshedTree;
   await expect(page.getByLabel('Note text')).toHaveValue('text held during refresh');
+});
+
+test('faded links suggest a folder near the note they are in', async ({ page }) => {
+  await connected(page, new StandInGitHub({ files: new Map([
+    ['Vault/Area/Current.md', '[[Bare]] [[topics/Shared]] [[Nowhere/Deep]] [[Bare heading#Part]] [markdown](Plain%20note.md) [parent](../Upper.md)'],
+    ['Vault/Topics/Known.md', 'known'],
+  ]) }));
+  for (const [link, folder, title] of [
+    ['Bare', 'Vault/Area', 'Bare'],
+    ['topics/Shared', 'Vault/Topics', 'Shared'],
+    ['Nowhere/Deep', 'Vault/Area/Nowhere', 'Deep'],
+    ['Bare heading', 'Vault/Area', 'Bare heading'],
+    ['markdown', 'Vault/Area', 'Plain note'],
+    ['parent', 'Vault', 'Upper'],
+  ]) {
+    await page.goto('/#/note/Vault%2FArea%2FCurrent.md');
+    await page.getByRole('link', { name: link, exact: true }).click();
+    await page.getByRole('button', { name: 'Create note' }).click();
+    await expect(page.getByLabel('Folder')).toHaveValue(folder);
+    await expect(page.getByLabel('Title')).toHaveValue(title);
+    await page.getByRole('button', { name: 'Back' }).click();
+    await expect(page.getByRole('heading', { name: 'Current' })).toBeVisible();
+  }
+});
+
+test('a note in a new folder is listed as a draft and after saving, without a refresh', async ({ page }) => {
+  await connected(page, new StandInGitHub({ files: new Map([['Area/Current.md', '[[Fresh/Idea]]']]) }));
+  await page.goto('/#/note/Area%2FCurrent.md');
+  await page.getByRole('link', { name: 'Fresh/Idea' }).click();
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await page.getByLabel('Note text').fill('text');
+  await page.goto('/#/folder/Area');
+  await page.getByRole('link', { name: 'Fresh' }).click();
+  await page.getByRole('link', { name: 'Idea Draft' }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.markdown-body')).toContainText('text');
+  await page.goto('/#/folder/Area');
+  await page.getByRole('link', { name: 'Fresh' }).click();
+  await expect(page.getByRole('link', { name: 'Idea', exact: true })).toBeVisible();
+});
+
+test('renaming a draft cannot replace another draft', async ({ page }) => {
+  const github = await connected(page);
+  await page.goto('/#/create/Folder?title=Second');
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await page.getByLabel('Note text').fill('second text');
+  await page.goto('/#/create/Folder?title=First');
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await page.getByLabel('Note text').fill('first text');
+  github.changeFromElsewhere('Folder/First.md', 'other text');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Choose another name' }).click();
+  await page.getByLabel('Title').fill('Second');
+  await expect(page.getByRole('button', { name: 'Create note' })).toBeDisabled();
+  await page.getByLabel('Title').fill('Third');
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await expect(page.getByLabel('Note text')).toHaveValue('first text');
+  await page.goto('/#/folder/Folder');
+  await page.getByRole('link', { name: 'Second Draft' }).click();
+  await expect(page.getByLabel('Note text')).toHaveValue('second text');
 });

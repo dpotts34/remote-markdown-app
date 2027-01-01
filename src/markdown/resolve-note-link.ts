@@ -11,6 +11,7 @@ interface NoteIndex {
   byPath: Map<string, NoteFile>;
   byName: Map<string, NoteFile[]>;
   bySuffix: Map<string, NoteFile[]>;
+  foldersByPath: Map<string, string>;
 }
 
 export function resolveNoteLink(target: string, files: NoteFile[], currentPath: string): ResolvedNoteLink | null {
@@ -27,9 +28,7 @@ function resolveFile(target: string, files: NoteFile[], currentPath: string, not
   const query = rawPath.trim();
   if (!query) return heading && notesOnly ? { path: currentPath, heading } : null;
 
-  let requestedPath: string;
-  try { requestedPath = decodeURIComponent(query); } catch { requestedPath = query; }
-  requestedPath = requestedPath.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^\.\//, '');
+  const requestedPath = cleanPath(query);
   const normalized = notesOnly && !/\.md$/i.test(requestedPath) ? `${requestedPath}.md` : requestedPath;
   const index = indexFor(files, notesOnly);
 
@@ -59,6 +58,31 @@ function resolveFile(target: string, files: NoteFile[], currentPath: string, not
   return { path: nearest.path, heading };
 }
 
+/** The path a missing note should be created at, near the note that links to it. */
+export function suggestNotePath(target: string, files: NoteFile[], currentPath: string): string {
+  const query = target.split('#', 1)[0].trim();
+  if (!query) return currentPath;
+  const requestedPath = cleanPath(query);
+  const notePath = /\.md$/i.test(requestedPath) ? requestedPath : `${requestedPath}.md`;
+  const currentFolder = folderOf(currentPath);
+  const slash = notePath.indexOf('/');
+  if (slash >= 0 && !query.startsWith('./') && !query.startsWith('../')) {
+    const { foldersByPath } = indexFor(files, true);
+    const parents = currentFolder.split('/').filter(Boolean);
+    for (let length = parents.length; length >= 0; length--) {
+      const existing = foldersByPath.get([...parents.slice(0, length), notePath.slice(0, slash)].join('/').toLocaleLowerCase());
+      if (existing) return normalizePath(`${existing}${notePath.slice(slash)}`);
+    }
+  }
+  return normalizePath(`${currentFolder}/${notePath}`);
+}
+
+function cleanPath(query: string): string {
+  let path: string;
+  try { path = decodeURIComponent(query); } catch { path = query; }
+  return path.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^\.\//, '');
+}
+
 function indexFor(files: NoteFile[], notesOnly: boolean): NoteIndex {
   let kinds = indexCache.get(files);
   if (!kinds) {
@@ -67,8 +91,9 @@ function indexFor(files: NoteFile[], notesOnly: boolean): NoteIndex {
   }
   const cached = kinds.get(notesOnly);
   if (cached) return cached;
-  const index: NoteIndex = { byPath: new Map(), byName: new Map(), bySuffix: new Map() };
+  const index: NoteIndex = { byPath: new Map(), byName: new Map(), bySuffix: new Map(), foldersByPath: new Map() };
   for (const file of files) {
+    if (file.type === 'tree') index.foldersByPath.set(file.path.toLocaleLowerCase(), file.path);
     if (file.type !== 'blob' || (notesOnly && !file.path.toLowerCase().endsWith('.md'))) continue;
     const lowerPath = file.path.toLocaleLowerCase();
     index.byPath.set(lowerPath, file);

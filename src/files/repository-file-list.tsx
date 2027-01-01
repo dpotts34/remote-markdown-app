@@ -4,21 +4,20 @@ import { loadFileList, type NoteFile } from './file-list';
 import { checkForChanges, type ChangeCheck } from './change-checker';
 import { usePullRefresh } from './pull-refresh';
 import { failureMessage } from '../session/failures';
+import type { UpdateFileSha } from '../edit/save';
 import type { SavedSettings } from '../session/settings';
 
 
 interface SharedFileList {
   files: NoteFile[];
   truncated: boolean;
-  reload(): void;
   refreshVersion: number;
   refreshing: boolean;
   changed: boolean;
   refreshError: string;
   pullPrompt: string;
   refresh(): void;
-  updateSha(path: string, sha: string, commit?: { sha: string; parentSha: string }): void;
-  addFile(path: string, sha: string, commit?: { sha: string; parentSha: string }): void;
+  recordSave: UpdateFileSha;
 }
 
 const FileListContext = createContext<SharedFileList | null>(null);
@@ -76,7 +75,7 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
     }
   }
 
-  function addFile(path: string, sha: string, commit?: { sha: string; parentSha: string }) {
+  const recordSave: UpdateFileSha = (path, sha, commit) => {
     setFiles(current => {
       if (!current) return current;
       const existing = current.findIndex(file => file.path === path);
@@ -86,7 +85,8 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
     if (commit && known.current?.commitSha === commit.parentSha) {
       known.current = { ...known.current, commitSha: commit.sha };
     } else if (commit) setChanged(true);
-  }
+  };
+
   const pullPrompt = usePullRefresh(refresh, files !== null);
 
   useEffect(() => {
@@ -157,27 +157,20 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
     };
   }, [settings.repo, settings.branch, settings.token, files !== null]);
 
-  function updateSha(path: string, sha: string, commit?: { sha: string; parentSha: string }) {
-    setFiles(current => current?.map(file => file.path === path ? { ...file, sha } : file) ?? current);
-    if (commit && known.current?.commitSha === commit.parentSha) {
-      known.current = { ...known.current, commitSha: commit.sha };
-    } else if (commit) setChanged(true);
-  }
-
   const value: SharedFileList = {
-    files: files ?? [], truncated, refreshVersion, refreshing, changed, refreshError, pullPrompt, refresh, reload, updateSha, addFile,
+    files: files ?? [], truncated, refreshVersion, refreshing, changed, refreshError, pullPrompt, refresh, recordSave,
   };
   if (failed) {
     return <>
       <main class="panel loading-panel">
         <p role="alert" class="error">{failed}</p>
-        <button onClick={() => setAttempt(value => value + 1)}>Try again</button>
+        <button onClick={reload}>Try again</button>
       </main>
-      <FileListContext.Provider value={{ ...value, reload, addFile }}>{children}</FileListContext.Provider>
+      <FileListContext.Provider value={value}>{children}</FileListContext.Provider>
     </>;
   }
   if (!files) return <main class="panel loading-panel"><p>Loading your notes…</p></main>;
-  return <FileListContext.Provider value={{ ...value, reload, addFile }}>{children}</FileListContext.Provider>;
+  return <FileListContext.Provider value={value}>{children}</FileListContext.Provider>;
 }
 
 export function useRepositoryFileList(): SharedFileList {
