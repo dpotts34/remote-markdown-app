@@ -49,8 +49,8 @@ test('missing notes explain they do not exist and malformed properties do not hi
   await connected(page);
   await page.getByRole('link', { name: 'Missing' }).click();
   await expect(page.getByRole('alert')).toContainText('This note does not exist');
-  await page.getByRole('button', { name: 'Back to folder' }).click();
-  await page.locator('.note-header').getByRole('button', { name: 'Back to folder' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.locator('.note-header').getByRole('button', { name: 'Back' }).click();
   await page.getByRole('link', { name: 'Invalid' }).click();
   await expect(page.locator('.note-header').getByRole('heading', { name: 'Invalid' })).toBeVisible();
   await expect(page.locator('.markdown-body')).toContainText('Still visible');
@@ -66,13 +66,13 @@ test('a restarted note history falls back to its folder after reload and back na
   await page.reload();
   await page.goBack();
   await expect(page.locator('.note-header').getByRole('heading', { name: 'Index' })).toBeVisible();
-  await page.locator('.note-header').getByRole('button', { name: 'Back to folder' }).click();
+  await page.locator('.note-header').getByRole('button', { name: 'Back' }).click();
   await expect(page.getByRole('link', { name: 'Long' })).toBeVisible();
 });
 
 test('browser Back restores the previous note scroll position', async ({ page }) => {
   await connected(page);
-  await page.getByRole('button', { name: 'Back to folder' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
   await page.getByRole('link', { name: 'Long' }).click();
   await expect(page.locator('.note-header').getByRole('heading', { name: 'Long' })).toBeVisible();
   const target = page.getByRole('link', { name: 'Target', exact: true });
@@ -98,7 +98,7 @@ test('same-note block links scroll without fetching the note again', async ({ pa
 
 test('callouts, properties and Obsidian inline formatting render safely', async ({ page }) => {
   await connected(page);
-  await page.getByRole('button', { name: 'Back to folder' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
   await page.getByRole('link', { name: 'Formats' }).click();
   await expect(page.locator('.note-header').getByRole('heading', { name: 'Formats' })).toBeVisible();
   await expect(page.locator('mark')).toHaveText('marked');
@@ -110,7 +110,7 @@ test('callouts, properties and Obsidian inline formatting render safely', async 
   await expect(page.locator('pre')).toContainText('[[Target]]');
   await expect(page.getByText('![[Drawing]]')).toBeVisible();
   await expect(page.locator('a[href*=\"Drawing\"]')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Back to folder' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
   await page.getByRole('link', { name: 'Index' }).click();
   const callout = page.locator('.markdown-callout.callout-warning');
   await expect(callout).toContainText('warning');

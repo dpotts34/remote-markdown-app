@@ -106,6 +106,17 @@ test('note back navigation restores folder and search routes, including browser 
   await expect(page.getByRole('link', { name: /Child.*Nested/ })).toBeVisible();
 });
 
+test('a note opened as the initial route falls back to its parent folder on Back', async ({ page }) => {
+  const github = await connected(page);
+  const direct = await page.context().newPage();
+  await github.install(direct);
+  await direct.goto(`${new URL(page.url()).origin}/#/note/${encodeURIComponent('Folder/Read me.md')}`);
+  await expect(direct.locator('.note-header').getByRole('heading', { name: 'Read me' })).toBeVisible();
+  await direct.getByRole('button', { name: 'Back' }).click();
+  await expect(direct.getByRole('link', { name: 'Read me' })).toBeVisible();
+  await direct.close();
+});
+
 test('hidden files and folders are opt-in, remembered, and hidden text files open as plain text', async ({ page }) => {
   const github = new StandInGitHub({ files: new Map([
     ['.hidden/Secret.md', '# Hidden note'],
