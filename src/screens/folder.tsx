@@ -1,0 +1,32 @@
+import { childrenOf, type NoteFile } from '../files/file-list';
+
+interface Props {
+  files: NoteFile[];
+  path: string;
+  onOpen(path: string, isFolder: boolean): void;
+  onHome(): void;
+}
+
+export function FolderScreen({ files, path, onOpen, onHome }: Props) {
+  const children = childrenOf(files, path);
+  const crumbs = path ? path.split('/') : [];
+  return <main class="panel browse-panel">
+    <header class="screen-header">
+      <button class="back-button" onClick={onHome} aria-label="Back to setup">‹</button>
+      <div><div class="eyebrow">NOTES REPOSITORY</div><h1>Folders</h1></div>
+    </header>
+    <nav class="breadcrumbs" aria-label="Folder path">
+      <a href="#/folder/" onClick={(event) => { event.preventDefault(); onOpen('', true); }}>All notes</a>
+      {crumbs.map((crumb, index) => {
+        const target = crumbs.slice(0, index + 1).join('/');
+        return <span key={target}><span aria-hidden="true"> / </span><a href={`#/folder/${encodeURIComponent(target)}`} onClick={(event) => { event.preventDefault(); onOpen(target, true); }}>{crumb}</a></span>;
+      })}
+    </nav>
+    {children.length ? <ul class="file-list">{children.map(item => <li key={item.path}>
+      <a href={`#/${item.type === 'tree' ? 'folder' : 'note'}/${encodeURIComponent(item.path)}`} onClick={(event) => { event.preventDefault(); onOpen(item.path, item.type === 'tree'); }}>
+        <span class="file-icon" aria-hidden="true">{item.type === 'tree' ? '▰' : '▤'}</span><span>{item.name}</span><span class="chevron" aria-hidden="true">›</span>
+      </a>
+    </li>)}</ul> : <p class="empty-state">This folder is empty.</p>}
+    <p class="small-note">{children.length} {children.length === 1 ? 'item' : 'items'}</p>
+  </main>;
+}
