@@ -385,6 +385,19 @@ test('undoing line-ending-normalized edits makes no commit', async ({ page }) =>
   expect(github.commits).toHaveLength(0);
 });
 
+test('preview leaves the editor, shows the draft and saves nothing', async ({ page }) => {
+  const github = new StandInGitHub();
+  await openNote(page, github);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Note text').fill('**Previewed** text');
+  await page.getByRole('button', { name: 'Preview' }).click();
+  await expect(page.locator('.markdown-body strong')).toHaveText('Previewed');
+  await expect(page.locator('.draft-indicator')).toBeVisible();
+  expect(github.commits).toHaveLength(0);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await expect(page.getByLabel('Note text')).toHaveValue('**Previewed** text');
+});
+
 test('untouched lone carriage-return lines are preserved', async ({ page }) => {
   const github = new StandInGitHub({ files: new Map([['notes.md', `first${String.fromCharCode(13)}legacy${String.fromCharCode(10)}third`]]) });
   await openNote(page, github, 'notes.md');
@@ -393,6 +406,16 @@ test('untouched lone carriage-return lines are preserved', async ({ page }) => {
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('changed')).toBeVisible();
   expect(github.files.get('notes.md')).toBe(`first${String.fromCharCode(13)}legacy${String.fromCharCode(10)}third changed`);
+});
+
+test('a blank line added after a lone carriage return is not lost', async ({ page }) => {
+  const github = new StandInGitHub({ files: new Map([['notes.md', 'first\rsecond\nthird\nfourth\n']]) });
+  await openNote(page, github, 'notes.md');
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Note text').fill('first\n\nsecond\nthird\nfourth\n');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('button', { name: 'Edit' })).toBeVisible();
+  expect(String(github.files.get('notes.md')).replace(/\r\n|\r/g, '\n')).toBe('first\n\nsecond\nthird\nfourth\n');
 });
 
 test('a 10,000-line 660 KB edit completes within five seconds with uniform and mixed endings', async ({ page }) => {

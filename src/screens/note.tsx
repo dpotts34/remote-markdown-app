@@ -193,6 +193,7 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
       <label class="editor-label" for="note-text">Note text</label>
       <div class="edit-actions">
         <button onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+        <button class="secondary-button" onClick={() => { setEditing(false); setMessage(''); }} disabled={saving}>Preview</button>
         {state.draft && <button class="secondary-button" onClick={discard} disabled={saving}>Discard draft</button>}
       </div>
       <textarea id="note-text" aria-label="Note text" value={state.draft?.text ?? displayText} onInput={(event) => persist((event.currentTarget as HTMLTextAreaElement).value)} />

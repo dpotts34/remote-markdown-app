@@ -181,12 +181,16 @@ export function restoreLineEndings(baseText: string, editedText: string): string
   }
 
   const fallback = fallbackEnding(base);
+  let previousEnding = '';
   return bom + edited.map((line, index) => {
     let ending: string;
     if (!line.ending) ending = '';
     else if (index < prefix) ending = base[index].ending || fallback;
     else if (index >= editedEnd) ending = base[baseEnd + index - editedEnd].ending || fallback;
-    else ending = mapped.get(index) || fallback;
+    else ending = mapped.get(index) || (leftCount === rightCount ? base[index].ending : '') || fallback;
+    // A lone CR, then an empty line ending in LF, would read back as one CRLF and lose the empty line.
+    if (previousEnding === '\r' && !line.text && ending === '\n') ending = '\r';
+    previousEnding = ending;
     return line.text + ending;
   }).join('');
 }
