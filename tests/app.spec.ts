@@ -101,7 +101,7 @@ test('file-list failures keep the session and can be retried', async ({ page }) 
   const github = await connected(page);
   github.goOffline();
   await page.reload();
-  await expect(page.getByRole('alert')).toContainText('Could not load the file list');
+  await expect(page.getByRole('alert')).toContainText('You’re offline. Reconnect to continue.');
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('remote-markdown-settings'))).toContain(FIXTURE_TOKEN);
   github.goOnline();
@@ -141,9 +141,9 @@ test('switching notes never displays the previous note under the new title', asy
 
 test('folder and note navigation share a single recursive file list', async ({ page }) => {
   const github = await connected(page);
-  const treePath = `/repos/${DEFAULT_REPO}/git/trees/main`;
+  const treePath = `/repos/${DEFAULT_REPO}/git/trees/`;
   const blobPath = `/repos/${DEFAULT_REPO}/git/blobs/`;
-  const treeRequests = () => github.requests.filter(request => request.path === treePath);
+  const treeRequests = () => github.requests.filter(request => request.path.startsWith(treePath));
   const blobRequests = () => github.requests.filter(request => request.path.startsWith(blobPath));
   expect(treeRequests()).toHaveLength(1);
   await page.getByRole('link', { name: 'Folder' }).click();

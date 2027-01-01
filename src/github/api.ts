@@ -18,6 +18,9 @@ export interface RepoTree {
   truncated: boolean;
 }
 
+
+
+
 export type FailureKind = 'unauthorized' | 'forbidden' | 'not-found' | 'hourly-limit' | 'short-limit' | 'server' | 'offline' | 'timeout' | 'other';
 
 export class GitHubError extends Error {
@@ -55,7 +58,15 @@ async function waitForRateLimit(): Promise<void> {
   rateLimitMessage = '';
 }
 
-async function github<T>(path: string, token: string, method = 'GET', body?: unknown): Promise<T> {
+interface ConditionalResult<T> {
+  data: T | null;
+  etag: string | null;
+  unchanged: boolean;
+}
+
+async function github<T>(path: string, token: string, method?: string, body?: unknown): Promise<T>;
+async function github<T>(path: string, token: string, method: string, body: unknown, conditionalHeaders: Record<string, string>): Promise<ConditionalResult<T>>;
+async function github<T>(path: string, token: string, method = 'GET', body?: unknown, conditionalHeaders?: Record<string, string>): Promise<T | ConditionalResult<T>> {
   await waitForRateLimit();
   const controller = new AbortController();
   activeControllers.add(controller);
@@ -73,6 +84,7 @@ async function github<T>(path: string, token: string, method = 'GET', body?: unk
         Authorization: `Bearer ${token}`,
         'X-GitHub-Api-Version': '2022-11-28',
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...conditionalHeaders,
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       cache: 'no-store',
@@ -89,6 +101,11 @@ async function github<T>(path: string, token: string, method = 'GET', body?: unk
       window.dispatchEvent(new Event('remote-markdown-offline'));
     }
     throw new GitHubError(0, '', kind);
+  }
+  if (conditionalHeaders && response.status === 304) {
+    clearTimeout(timeout);
+    activeControllers.delete(controller);
+    return { data: null, etag: response.headers.get('ETag'), unchanged: true };
   }
   let data: unknown;
   try {
@@ -131,7 +148,9 @@ async function github<T>(path: string, token: string, method = 'GET', body?: unk
     offlineDetected = false;
     window.dispatchEvent(new Event('remote-markdown-online'));
   }
-  return data as T;
+  return conditionalHeaders
+    ? { data: data as T, etag: response.headers.get('ETag'), unchanged: false }
+    : data as T;
 }
 
 function repoPath(owner: string, repo: string): string {
@@ -142,8 +161,16 @@ export async function getRepository(owner: string, repo: string, token: string):
   return github<RepoInfo>(repoPath(owner, repo), token);
 }
 
-export async function getTree(owner: string, repo: string, branch: string, token: string): Promise<RepoTree> {
-  return github<RepoTree>(`${repoPath(owner, repo)}/git/trees/${encodeURIComponent(branch)}?recursive=1`, token);
+export async function getTree(owner: string, repo: string, treeSha: string, token: string): Promise<RepoTree> {
+  return github<RepoTree>(`${repoPath(owner, repo)}/git/trees/${encodeURIComponent(treeSha)}?recursive=1`, token);
+}
+
+export async function getBranchHead(owner: string, repo: string, branch: string, token: string, etag?: string): Promise<{ sha: string; etag: string | null; unchanged: boolean }> {
+  const refPath = `${repoPath(owner, repo)}/git/ref/heads/${branch.split('/').map(encodeURIComponent).join('/')}`;
+  const result = await github<{ object: { sha: string } }>(refPath, token, 'GET', undefined, etag ? { 'If-None-Match': etag } : {});
+  return result.unchanged
+    ? { sha: '', etag: result.etag ?? etag ?? null, unchanged: true }
+    : { sha: result.data!.object.sha, etag: result.etag, unchanged: false };
 }
 
 function decodeBase64Bytes(content: string): Uint8Array {

@@ -177,7 +177,7 @@ test('hidden files and folders are opt-in, remembered, and hidden text files ope
   await page.getByRole('link', { name: 'All notes' }).click();
   await page.getByRole('searchbox', { name: 'Find a note' }).fill('secret');
   await expect(page.getByRole('link', { name: /Secret/ })).toBeVisible();
-  expect(github.requests.filter(request => request.path.endsWith('/git/trees/main'))).toHaveLength(2);
+  expect(github.requests.filter(request => request.path.includes('/git/trees/'))).toHaveLength(2);
 });
 
 test('a truncated GitHub tree remains browsable with an incomplete-list warning', async ({ page }) => {

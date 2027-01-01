@@ -10,9 +10,14 @@ interface Props {
   onBack(path: string): void;
   onCreate(path: string): void;
   draftPaths: Set<string>;
+  refreshing: boolean;
+  changed: boolean;
+  refreshError: string;
+  pullPrompt: string;
+  refresh(): void;
 }
 
-export function FolderScreen({ files, path, showHidden, onOpen, onBack, onCreate, draftPaths }: Props) {
+export function FolderScreen({ files, path, showHidden, onOpen, onBack, onCreate, draftPaths, refreshing, changed, refreshError, pullPrompt, refresh }: Props) {
   const [visibleCount, setVisibleCount] = useState(readVisibleRows);
   useLayoutEffect(() => setVisibleCount(readVisibleRows()), [path, showHidden, files]);
   const drafts = [...draftPaths].filter(draftPath => !files.some(file => file.path === draftPath)).map(draftPath => ({
@@ -25,7 +30,13 @@ export function FolderScreen({ files, path, showHidden, onOpen, onBack, onCreate
     <header class="screen-header">
       {path && <button class="back-button" onClick={() => onBack(parent)} aria-label="Back to folder">‹</button>}
       <div><div class="eyebrow">NOTES REPOSITORY</div><h1>Folders</h1></div>
+      <div class="refresh-controls">
+        {changed && <button type="button" class="change-notice" onClick={refresh}>Changes available</button>}
+        <button type="button" class="refresh-button" onClick={refresh} disabled={refreshing}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
+      </div>
     </header>
+    {pullPrompt && <p role="status" class="pull-prompt">{pullPrompt}</p>}
+    {refreshError && <p role="status" class="refresh-error">{refreshError}</p>}
     <nav class="breadcrumbs" aria-label="Folder path">
       <a href="#/folder/" onClick={(event) => { event.preventDefault(); onOpen('', true); }}>All notes</a>
       {crumbs.map((crumb, index) => {

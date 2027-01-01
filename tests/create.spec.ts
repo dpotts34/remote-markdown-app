@@ -28,6 +28,10 @@ test('a new note starts in its folder and is saved once without fetching its con
   expect(github.commits.filter(commit => commit.path === 'Folder/Field notes.md')).toHaveLength(1);
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(page.getByRole('link', { name: 'Field notes' })).toBeVisible();
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  await expect(page.getByRole('link', { name: 'Field notes' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Changes available' })).toHaveCount(0);
 });
 
 test('invalid and case-insensitive duplicate note titles explain the restriction', async ({ page }) => {
@@ -201,4 +205,28 @@ test('a search started from a folder suggests that folder, and a missing attachm
   await page.goto('/#/note/Folder%2FRead%20me.md');
   await page.getByRole('link', { name: 'missing-image.png' }).click();
   await expect(page.getByRole('button', { name: 'Create note' })).toHaveCount(0);
+});
+test('refresh leaves an open create form untouched', async ({ page }) => {
+  const github = await connected(page);
+  await page.getByRole('link', { name: 'Folder', exact: true }).click();
+  github.delayNextTree(100);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.getByRole('button', { name: 'New note' }).click();
+  await page.getByLabel('Title').fill('Still here');
+  await expect(page.getByLabel('Title')).toHaveValue('Still here');
+  await expect(page.getByRole('button', { name: 'Create note' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+});
+
+test('refresh leaves an open new-note draft untouched', async ({ page }) => {
+  const github = await connected(page);
+  await page.goto('/#/create/Folder?title=Refreshing%20draft');
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await page.getByLabel('Note text').fill('text held during refresh');
+  await page.goto('/#/folder/Folder');
+  github.delayNextTree(100);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.getByRole('link', { name: 'Refreshing draft Draft' }).click();
+  await expect(page.getByLabel('Note text')).toHaveValue('text held during refresh');
+  await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
 });

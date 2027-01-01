@@ -23,7 +23,7 @@ interface RouteProps {
 }
 
 function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }: RouteProps) {
-  const { files, truncated, updateSha, addFile } = useRepositoryFileList();
+  const { files, truncated, refreshVersion, refreshing, changed, refreshError, pullPrompt, refresh, updateSha, addFile } = useRepositoryFileList();
   const draftPaths = new Set(listDrafts().filter(draft => draft.repo === settings.repo && readDraft(draft.repo, draft.path)?.baseSha === null).map(draft => draft.path));
   const createForPath = (path: string) => {
     const clean = path.replace(/\\/g, '/');
@@ -44,8 +44,8 @@ function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }
   return <>
     {truncated && <p role="alert" class="error incomplete-warning">GitHub returned an incomplete file list. Some notes or folders may be missing.</p>}
     {route.screen === 'create' || draftAsCreate
-      ? <CreateNoteScreen key={`${createFolder}/${createTitle ?? ''}`} settings={settings} files={files} folder={createFolder} title={createTitle} onBack={() => routeTo('folder', createFolder)} onSaved={(path, sha) => {
-          addFile(path, sha);
+      ? <CreateNoteScreen key={`${createFolder}/${createTitle ?? ''}`} settings={settings} files={files} folder={createFolder} title={createTitle} onBack={() => routeTo('folder', createFolder)} onSaved={(path, sha, commit) => {
+          addFile(path, sha, commit);
           routeToSavedNote(path);
         }} />
       : route.screen === 'image'
@@ -54,16 +54,16 @@ function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }
           goBack(() => routeTo('folder', parent));
         }} />
       : route.screen === 'note'
-      ? <NoteScreen key={route.path} settings={settings} files={files} path={route.path} heading={route.heading} retrySignal={retrySignal} onCreate={createForPath} onBack={() => {
+      ? <NoteScreen key={route.path} settings={settings} files={files} path={route.path} refreshVersion={refreshVersion} heading={route.heading} retrySignal={retrySignal} refreshing={refreshing} changed={changed} refreshError={refreshError} pullPrompt={pullPrompt} refresh={refresh} onCreate={createForPath} onOpen={nextPath => routeTo('note', nextPath)} onSaved={updateSha} onBack={() => {
           const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
           goBack(() => routeTo('folder', parent));
-        }} onSaved={updateSha} />
+        }} />
       : route.screen === 'pdf'
         ? <PdfScreen settings={settings} files={files} path={route.path} page={route.page} onBack={() => {
             const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
             goBack(() => routeTo('folder', parent));
           }} />
-        : <SearchScreen files={files} query={route.screen === 'search' ? route.query : ''} folder={route.screen === 'search' ? route.folder : route.screen === 'folder' ? route.path : ''} showHidden={settings.showHidden} onHiddenChange={showHidden => onSettings({ ...settings, showHidden })} onQueryChange={onQueryChange} onCreate={folder => routeToCreate(folder)} draftPaths={draftPaths} onOpen={(nextPath, isFolder) => draftPaths.has(nextPath) ? createForPath(nextPath) : routeTo(isFolder ? 'folder' : nextPath.toLowerCase().endsWith('.pdf') ? 'pdf' : /\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|heic)$/i.test(nextPath) ? 'image' : 'note', nextPath)} />}
+        : <SearchScreen files={files} query={route.screen === 'search' ? route.query : ''} folder={route.screen === 'search' ? route.folder : route.screen === 'folder' ? route.path : ''} showHidden={settings.showHidden} onHiddenChange={showHidden => onSettings({ ...settings, showHidden })} onQueryChange={onQueryChange} onCreate={folder => routeToCreate(folder)} draftPaths={draftPaths} onOpen={(nextPath, isFolder) => draftPaths.has(nextPath) ? createForPath(nextPath) : routeTo(isFolder ? 'folder' : nextPath.toLowerCase().endsWith('.pdf') ? 'pdf' : /\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|heic)$/i.test(nextPath) ? 'image' : 'note', nextPath)} refreshing={refreshing} changed={changed} refreshError={refreshError} pullPrompt={pullPrompt} refresh={refresh} />}
   </>;
 }
 

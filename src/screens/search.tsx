@@ -16,9 +16,14 @@ interface Props {
   onOpen(path: string, isFolder: boolean): void;
   onCreate(path: string): void;
   draftPaths: Set<string>;
+  refreshing: boolean;
+  changed: boolean;
+  refreshError: string;
+  pullPrompt: string;
+  refresh(): void;
 }
 
-export function SearchScreen({ files, query, folder, showHidden, onHiddenChange, onQueryChange, onOpen, onCreate, draftPaths }: Props) {
+export function SearchScreen({ files, query, folder, showHidden, onHiddenChange, onQueryChange, onOpen, onCreate, draftPaths, refreshing, changed, refreshError, pullPrompt, refresh }: Props) {
   const [visibleCount, setVisibleCount] = useState(readVisibleRows);
   useLayoutEffect(() => {
     setVisibleCount(readVisibleRows());
@@ -54,6 +59,6 @@ export function SearchScreen({ files, query, folder, showHidden, onHiddenChange,
         })}>Show more results</button>}
       </>
       : <><p class="empty-state">No matching notes.</p><button class="secondary-button" onClick={() => onCreate(folder)}>New note</button></>
-      : <FolderScreen files={files} path={folder} showHidden={showHidden} onOpen={onOpen} onBack={path => routeTo('folder', path)} onCreate={onCreate} draftPaths={draftPaths} />}
+      : <FolderScreen files={files} path={folder} showHidden={showHidden} onOpen={onOpen} onBack={path => routeTo('folder', path)} onCreate={onCreate} draftPaths={draftPaths} refreshing={refreshing} changed={changed} refreshError={refreshError} pullPrompt={pullPrompt} refresh={refresh} />}
   </main>;
 }

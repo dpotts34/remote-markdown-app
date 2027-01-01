@@ -22,16 +22,23 @@ interface Props {
   settings: SavedSettings;
   files: NoteFile[];
   path: string;
+  refreshVersion: number;
   heading?: string;
   onBack(): void;
   onCreate(path: string): void;
-  onSaved(path: string, sha: string): void;
+  onOpen(path: string): void;
+  onSaved(path: string, sha: string, commit?: { sha: string; parentSha: string }): void;
   retrySignal: number;
+  refreshing: boolean;
+  changed: boolean;
+  refreshError: string;
+  pullPrompt: string;
+  refresh(): void;
 }
 
 type State =
   | { path: string; status: 'loading' }
-  | { path: string; status: 'ready'; text: string; sha: string; draft: NoteDraft | null; message: string }
+  | { path: string; status: 'ready'; text: string; sha: string; draft: NoteDraft | null; message: string; relocatedPath?: string }
   | { path: string; status: 'missing' }
   | { path: string; status: 'unsupported' }
   | { path: string; status: 'error'; message: string };
@@ -44,7 +51,7 @@ interface RenderedContent {
   version: number;
 }
 
-export function NoteScreen({ settings, files, path, heading, onBack, onCreate, onSaved, retrySignal }: Props) {
+export function NoteScreen({ settings, files, path, refreshVersion, heading, onBack, onCreate, onOpen, onSaved, retrySignal, refreshing, changed, refreshError, pullPrompt, refresh }: Props) {
   const [state, setState] = useState<State>({ path, status: 'loading' });
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -112,7 +119,7 @@ export function NoteScreen({ settings, files, path, heading, onBack, onCreate, o
           setDeleted(missing);
           setState({ path, status: 'ready', text: draft.baseText, sha: draft.sha, draft, message: missing
             ? 'This note is no longer available on GitHub. Your draft is safe on this device.'
-            : 'Could not load the latest note. Your draft is safe on this device.' });
+            : `${failureMessage(error, 'read')} Your draft is safe on this device.` });
         } else if (error instanceof NotTextError) setState({ path, status: 'unsupported' });
         else if (error instanceof GitHubError && error.kind === 'not-found') setState({ path, status: 'missing' });
         else setState({ path, status: 'error', message: failureMessage(error, 'read') });
@@ -121,6 +128,45 @@ export function NoteScreen({ settings, files, path, heading, onBack, onCreate, o
     void openNote();
     return () => { active = false; };
   }, [settings.repo, path, retrySignal]);
+
+  useEffect(() => {
+    if (refreshVersion === 0 || state.status !== 'ready') return;
+    let active = true;
+    const [owner, repo] = settings.repo.split('/');
+    const draft = readDraft(settings.repo, path);
+    if (draft?.conflict) return;
+    const file = files.find(item => item.type === 'blob' && item.path === path && isTextFile(item.path));
+    if (!file) {
+      const moved = files.find(item => item.type === 'blob' && item.sha === (draft?.sha ?? state.sha));
+      setState(current => current.status === 'ready' && current.path === path
+        ? { ...current, relocatedPath: moved?.path, message: draft ? 'This note was deleted or moved on GitHub. Your draft is safe on this device.' : 'This note was deleted or moved on GitHub.' }
+        : current);
+      return;
+    }
+    if (file.sha === (draft?.sha ?? state.sha)) return;
+    void getBlob(owner, repo, file.sha, settings.token).then(text => {
+      if (!active) return;
+      const latestDraft = readDraft(settings.repo, path);
+      setState(current => current.status === 'ready' && current.path === path
+        ? latestDraft
+          ? { ...current, draft: latestDraft, message: file.sha === latestDraft.sha
+            ? current.message
+            : 'This note changed on GitHub. Your draft is safe on this device.' }
+          : { ...current, text, sha: file.sha, message: '' }
+        : current);
+    }).catch(error => {
+      if (!active) return;
+      const missing = error instanceof GitHubError && error.status === 404;
+      const latestDraft = readDraft(settings.repo, path);
+      const message = missing
+        ? latestDraft ? 'This note is no longer available on GitHub. Your draft is safe on this device.' : 'This note is no longer available on GitHub.'
+        : `${failureMessage(error, 'read')}${latestDraft ? ' Your draft is safe on this device.' : ''}`;
+      setState(current => current.status === 'ready' && current.path === path
+        ? { ...current, draft: latestDraft, message }
+        : current);
+    });
+    return () => { active = false; };
+  }, [refreshVersion]);
 
   useEffect(() => {
     if (state.path !== path || state.status !== 'ready' || editing || rendered?.path !== path || rendered.source !== displayText || !article.current) return;
@@ -320,8 +366,15 @@ export function NoteScreen({ settings, files, path, heading, onBack, onCreate, o
     <header class="screen-header note-header">
       <button class="back-button" onClick={onBack} aria-label="Back">‹</button>
       <h1>{title}</h1>
+      <div class="refresh-controls">
+        {changed && <button type="button" class="change-notice" onClick={refresh}>Changes available</button>}
+        <button type="button" class="refresh-button" onClick={refresh} disabled={refreshing}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
+      </div>
     </header>
+    {pullPrompt && <p role="status" class="pull-prompt">{pullPrompt}</p>}
+    {refreshError && <p role="status" class="refresh-error">{refreshError}</p>}
     {!editing && (message || state.message || state.draft) && <p role="status" class="draft-indicator">{message || state.message || 'This note has an unsaved draft.'}</p>}
+    {!editing && state.status === 'ready' && state.relocatedPath && <button class="secondary-button" onClick={() => onOpen(state.relocatedPath!)}>Open moved note</button>}
     {state.draft?.conflict ? <ConflictScreen
       draft={state.draft}
       onDraft={draft => { writeDraft(draft); setState(current => current.path === path && current.status === 'ready' ? { ...current, draft } : current); }}
@@ -337,6 +390,7 @@ export function NoteScreen({ settings, files, path, heading, onBack, onCreate, o
       </div>
       <textarea id="note-text" aria-label="Note text" value={state.draft?.text ?? displayText} onInput={(event) => persist((event.currentTarget as HTMLTextAreaElement).value)} />
       {storageError && <p role="alert" class="error">Could not keep this draft on your phone. Free storage space or check browser storage settings.</p>}
+      {state.message && <p role="status" class="draft-indicator">{state.message}</p>}
       {message && <p role="status">{message}</p>}
     </> : <>
       <div class="note-actions">

@@ -11,7 +11,7 @@ interface Props {
   folder: string;
   title?: string;
   onBack(): void;
-  onSaved(path: string, sha: string): void;
+  onSaved(path: string, sha: string, commit?: { sha: string; parentSha: string }): void;
 }
 
 function existingTitle(files: NoteFile[], folder: string, title: string): boolean {
