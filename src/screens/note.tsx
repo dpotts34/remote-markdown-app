@@ -16,14 +16,16 @@ interface Props {
   settings: SavedSettings;
   files: NoteFile[];
   path: string;
+  refreshVersion: number;
   heading?: string;
   onBack(): void;
-  onSaved(path: string, sha: string): void;
+  onOpen(path: string): void;
+  onSaved(path: string, sha: string, commit?: { sha: string; parentSha: string }): void;
 }
 
 type State =
   | { path: string; status: 'loading' }
-  | { path: string; status: 'ready'; text: string; sha: string; draft: NoteDraft | null; message: string }
+  | { path: string; status: 'ready'; text: string; sha: string; draft: NoteDraft | null; message: string; relocatedPath?: string }
   | { path: string; status: 'missing' }
   | { path: string; status: 'unsupported' }
   | { path: string; status: 'error'; message: string };
@@ -34,7 +36,7 @@ interface RenderedContent {
   content: string;
 }
 
-export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: Props) {
+export function NoteScreen({ settings, files, path, refreshVersion, heading, onBack, onOpen, onSaved }: Props) {
   const [state, setState] = useState<State>({ path, status: 'loading' });
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -95,6 +97,36 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
     void openNote();
     return () => { active = false; };
   }, [settings, path]);
+
+  useEffect(() => {
+    if (refreshVersion === 0 || state.status !== 'ready') return;
+    let active = true;
+    const [owner, repo] = settings.repo.split('/');
+    const draft = readDraft(settings.repo, path);
+    const file = files.find(item => item.type === 'blob' && item.path === path && isTextFile(item.path));
+    if (!file) {
+      const moved = files.find(item => item.type === 'blob' && item.sha === (draft?.sha ?? state.sha));
+      setState(current => current.status === 'ready' && current.path === path
+        ? { ...current, relocatedPath: moved?.path, message: draft ? 'This note was deleted or moved on GitHub. Your draft is safe on this device.' : 'This note was deleted or moved on GitHub.' }
+        : current);
+      return;
+    }
+    void getBlob(owner, repo, file.sha, settings.token).then(text => {
+      if (!active) return;
+      const latestDraft = readDraft(settings.repo, path);
+      setState(current => current.status === 'ready' && current.path === path
+        ? latestDraft
+          ? { ...current, draft: latestDraft, message: 'This note changed on GitHub. Your draft is safe on this device.' }
+          : { ...current, text, sha: file.sha, message: '' }
+        : current);
+    }).catch(() => {
+      if (!active) return;
+      setState(current => current.status === 'ready' && current.path === path
+        ? { ...current, message: 'This note is no longer available on GitHub. Your draft is safe on this device.' }
+        : current);
+    });
+    return () => { active = false; };
+  }, [refreshVersion]);
 
   useEffect(() => {
     if (state.status !== 'ready' || editing) return;
@@ -189,6 +221,7 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
       <h1>{title}</h1>
     </header>
     {!editing && (state.message || state.draft) && <p role="status" class="draft-indicator">{state.message || 'This note has an unsaved draft.'}</p>}
+    {!editing && state.status === 'ready' && state.relocatedPath && <button class="secondary-button" onClick={() => onOpen(state.relocatedPath!)}>Open moved note</button>}
     {editing ? <>
       <label class="editor-label" for="note-text">Note text</label>
       <div class="edit-actions">
@@ -198,6 +231,7 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
       </div>
       <textarea id="note-text" aria-label="Note text" value={state.draft?.text ?? displayText} onInput={(event) => persist((event.currentTarget as HTMLTextAreaElement).value)} />
       {storageError && <p role="alert" class="error">Could not keep this draft on your phone. Free storage space or check browser storage settings.</p>}
+      {state.message && <p role="status" class="draft-indicator">{state.message}</p>}
       {message && <p role="status">{message}</p>}
     </> : <>
       <div class="note-actions">

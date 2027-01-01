@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+
 import type { Page, Route } from '@playwright/test';
 
 export const FIXTURE_TOKEN = 'fixture-token';
@@ -102,7 +103,7 @@ export class StandInGitHub {
   readonly token: string;
   readonly files: Map<string, BlobContent>;
   lastFailure = '';
-  readonly requests: Array<{ method: string; path: string; headers: Record<string, string> }> = [];
+  readonly requests: Array<{ method: string; path: string; headers: Record<string, string>; status: number }> = [];
   readonly commits: Array<{ path: string; message: string; content: string }> = [];
   private offline = false;
   private nextBlobDelay = 0;
@@ -111,7 +112,9 @@ export class StandInGitHub {
   private loseSaveReply = false;
   private writesDenied = false;
   private rejectNextSaveValue = false;
+  private readonly commitParents = new Map<string, string[]>();
   private readonly truncated: boolean;
+
 
   constructor(options: Options = {}) {
     this.repo = options.repo ?? DEFAULT_REPO;
@@ -191,16 +194,23 @@ export class StandInGitHub {
             if (!isCorsSafelisted(key, value) && !allowed.has(key)) throw new TypeError('Load failed');
           }
         }
-        return originalFetch(request);
+        return originalFetch(request).then(response => {
+          if (response.headers.get('X-Stand-In-Not-Modified') !== '1') return response;
+          const responseHeaders = new Headers(response.headers);
+          responseHeaders.delete('X-Stand-In-Not-Modified');
+          return new Response(null, { status: 304, headers: responseHeaders });
+        });
       }) as typeof window.fetch;
     }, { allowedHeaders: [...ALLOWED_CUSTOM_HEADERS] });
     await page.route('https://api.github.com/**', route => this.handle(route));
   }
 
+
   private async handle(route: Route): Promise<void> {
     const request = route.request();
     const requestUrl = new URL(request.url());
-    this.requests.push({ method: request.method(), path: requestUrl.pathname, headers: request.headers() });
+    const requestRecord = { method: request.method(), path: requestUrl.pathname, headers: request.headers(), status: 0 };
+    this.requests.push(requestRecord);
     if (this.offline) {
       await route.abort('failed');
       return;
@@ -209,7 +219,7 @@ export class StandInGitHub {
     const headers = request.headers();
     const fulfill = (options: Parameters<Route['fulfill']>[0] = {}) => route.fulfill({
       ...options,
-      headers: { ...(options?.headers as Record<string, string> | undefined), 'Access-Control-Allow-Origin': '*' },
+      headers: { ...(options?.headers as Record<string, string> | undefined), 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'ETag, X-Stand-In-Not-Modified' },
     });
     if (headers.authorization !== `Bearer ${this.token}`) {
       this.lastFailure = 'Bad credentials';
@@ -230,12 +240,29 @@ export class StandInGitHub {
       await fulfill({ json: { id: 1, full_name: this.repo, default_branch: 'main', private: true } });
       return;
     }
-    if (url.pathname === `${prefix}/git/trees/main` && url.searchParams.get('recursive') === '1') {
+    if (url.pathname === `${prefix}/git/trees/${tree.root.sha}` && url.searchParams.get('recursive') === '1') {
       await fulfill({ json: { sha: tree.root.sha, truncated: this.truncated, tree: tree.entries } });
       return;
     }
     if (url.pathname === `${prefix}/git/ref/heads/main`) {
-      await fulfill({ json: { ref: 'refs/heads/main', object: { sha: tree.commitSha, type: 'commit' } } });
+      const etag = `\"${tree.commitSha}\"`;
+      if (headers['if-none-match'] === etag) {
+        requestRecord.status = 304;
+        await fulfill({ headers: { ETag: etag, 'X-Stand-In-Not-Modified': '1' }, body: '' });
+        return;
+      }
+      await fulfill({ headers: { ETag: etag }, json: { ref: 'refs/heads/main', object: { sha: tree.commitSha, type: 'commit' } } });
+      return;
+    }
+    const commitPrefix = `${prefix}/git/commits/`;
+    if (url.pathname.startsWith(commitPrefix)) {
+      const sha = url.pathname.slice(commitPrefix.length);
+      if (sha !== tree.commitSha) {
+        this.lastFailure = 'Not Found';
+        await fulfill({ status: 404, json: { message: this.lastFailure } });
+        return;
+      }
+      await fulfill({ json: { sha, tree: { sha: tree.root.sha }, parents: (this.commitParents.get(sha) ?? []).map(parent => ({ sha: parent })) } });
       return;
     }
     const contentsPrefix = `${prefix}/contents/`;
@@ -303,6 +330,7 @@ export class StandInGitHub {
           await fulfill({ status: 422, json: { message: this.lastFailure, errors: [] } });
           return;
         }
+        const parentSha = tree.commitSha;
         this.files.set(path, saved);
         this.commits.push({ path, message: body.message, content: saved });
         if (this.loseSaveReply) {
@@ -311,7 +339,9 @@ export class StandInGitHub {
           return;
         }
         const newSha = sha1('blob', Buffer.from(saved, 'utf8'));
-        await fulfill({ json: { content: { name: path.slice(path.lastIndexOf('/') + 1), path, sha: newSha, size: Buffer.byteLength(saved, 'utf8'), type: 'file' }, commit: { sha: sha1('commit', `${newSha}${body.message}`), message: body.message } } });
+        const commitSha = treeFor(this.files).commitSha;
+        this.commitParents.set(commitSha, [parentSha]);
+        await fulfill({ json: { content: { name: path.slice(path.lastIndexOf('/') + 1), path, sha: newSha, size: Buffer.byteLength(saved, 'utf8'), type: 'file' }, commit: { sha: commitSha, parents: [{ sha: parentSha }], message: body.message } } });
         return;
       }
     }

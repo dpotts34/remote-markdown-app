@@ -1,0 +1,134 @@
+import { expect, test, type Page } from '@playwright/test';
+import { DEFAULT_NOTES, DEFAULT_REPO, FIXTURE_TOKEN, StandInGitHub } from './support/stand-in-github';
+
+async function enterRepo(page: Page, github: StandInGitHub) {
+  await github.install(page);
+  await page.goto('/');
+  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
+  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
+  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+}
+
+async function openNote(page: Page) {
+  await page.getByRole('link', { name: 'Folder' }).click();
+  await page.getByRole('link', { name: 'Read me' }).click();
+  await expect(page.getByRole('heading', { name: 'A readable note' })).toBeVisible();
+}
+
+test('checks branch changes conditionally and shows them without replacing the current note', async ({ page }) => {
+  const github = new StandInGitHub();
+  await enterRepo(page, github);
+  await expect.poll(() => github.requests.some(request => request.path.endsWith('/git/ref/heads/main') && request.headers['if-none-match'])).toBeTruthy();
+  await expect.poll(() => github.requests.some(request => request.path.endsWith('/git/ref/heads/main') && request.status === 304)).toBeTruthy();
+  await expect(page.getByRole('status', { name: 'Changes available' })).toHaveCount(0);
+
+  await openNote(page);
+  github.changeFromElsewhere('Folder/Read me.md', '# Changed elsewhere');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByText('Changes available')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'A readable note' })).toBeVisible();
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByRole('heading', { name: 'Changed elsewhere' })).toBeVisible();
+  await expect(page.getByText('Changes available')).toHaveCount(0);
+});
+
+test('checks again when visible and on the minute, but stays quiet while hidden', async ({ page }) => {
+  await page.clock.install();
+  const github = new StandInGitHub();
+  await enterRepo(page, github);
+  await expect.poll(() => github.requests.some(request => request.path.endsWith('/git/ref/heads/main'))).toBeTruthy();
+  await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' }));
+  github.changeFromElsewhere('Folder/Read me.md', '# Visible update');
+  const previousChecks = github.requests.filter(request => request.path.endsWith('/git/ref/heads/main')).length;
+  await page.clock.fastForward(60_000);
+  expect(github.requests.filter(request => request.path.endsWith('/git/ref/heads/main'))).toHaveLength(previousChecks);
+  await expect(page.getByText('Changes available')).toHaveCount(0);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.getByText('Changes available')).toBeVisible();
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByText('Changes available')).toHaveCount(0);
+  github.changeFromElsewhere('Folder/Read me.md', '# Minute update');
+  await page.clock.fastForward(60_000);
+  await expect(page.getByText('Changes available')).toBeVisible();
+});
+
+test('refresh updates the file list while keeping a note draft untouched', async ({ page }) => {
+  const github = new StandInGitHub();
+  await enterRepo(page, github);
+  await openNote(page);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Note text').fill('# My phone draft');
+  github.changeFromElsewhere('Folder/Read me.md', '# New GitHub text');
+  github.changeFromElsewhere('New folder/New note.md', '# New file');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByLabel('Note text')).toHaveValue('# My phone draft');
+  await expect(page.getByRole('status')).toContainText('This note changed on GitHub');
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('link', { name: 'New folder' }).click();
+  await expect(page.getByRole('link', { name: 'New note' })).toBeVisible();
+});
+
+test('pulling down at the top refreshes the open note', async ({ page }) => {
+  const github = new StandInGitHub();
+  await enterRepo(page, github);
+  await openNote(page);
+  github.changeFromElsewhere('Folder/Read me.md', '# Refreshed by gesture');
+  await page.evaluate(() => {
+    const target = document.body;
+    const touch = (clientY: number) => ({ clientX: 100, clientY } as Touch);
+    const dispatchTouch = (type: string, touches: Touch[], changedTouches: Touch[]) => {
+      const event = new Event(type, { bubbles: true }) as TouchEvent;
+      Object.defineProperties(event, { touches: { value: touches }, changedTouches: { value: changedTouches } });
+      target.dispatchEvent(event);
+    };
+    dispatchTouch('touchstart', [touch(24)], [touch(24)]);
+    dispatchTouch('touchmove', [touch(130)], [touch(130)]);
+    dispatchTouch('touchend', [], [touch(130)]);
+  });
+  await expect(page.getByRole('heading', { name: 'Refreshed by gesture' })).toBeVisible();
+});
+
+test('a successful save advances the known commit without showing the change indicator', async ({ page }) => {
+  const github = new StandInGitHub();
+  await enterRepo(page, github);
+  await openNote(page);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Note text').fill('# My saved text');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('heading', { name: 'My saved text' })).toBeVisible();
+  await expect(page.getByText('Changes available')).toHaveCount(0);
+  expect(github.commits).toHaveLength(1);
+});
+
+test('a failed refresh keeps the current note on screen and can be retried', async ({ page }) => {
+  const github = new StandInGitHub();
+  await enterRepo(page, github);
+  await openNote(page);
+  github.changeFromElsewhere('Folder/Read me.md', '# New GitHub text');
+  github.goOffline();
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByRole('heading', { name: 'A readable note' })).toBeVisible();
+  await expect(page.getByRole('status')).not.toBeEmpty();
+  github.goOnline();
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByRole('heading', { name: 'New GitHub text' })).toBeVisible();
+});
+
+test('a moved note can be opened at its new path and the old route stays readable', async ({ page }) => {
+  const files = new Map(DEFAULT_NOTES);
+  const text = files.get('Folder/Read me.md')!;
+  const github = new StandInGitHub({ files });
+  await enterRepo(page, github);
+  await openNote(page);
+  github.files.delete('Folder/Read me.md');
+  github.files.set('Moved/Read me.md', text);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByText('This note was deleted or moved on GitHub')).toBeVisible();
+  await page.getByRole('button', { name: 'Open moved note' }).click();
+  await expect(page.getByRole('heading', { name: 'A readable note' })).toBeVisible();
+});

@@ -17,6 +17,13 @@ export interface RepoTree {
   tree: TreeEntry[];
   truncated: boolean;
 }
+export interface CommitInfo {
+  sha: string;
+  tree: { sha: string };
+  parents: Array<{ sha: string }>;
+}
+
+
 
 export class GitHubError extends Error {
   constructor(readonly status: number, message: string) {
@@ -60,8 +67,30 @@ export async function getRepository(owner: string, repo: string, token: string):
   return github<RepoInfo>(repoPath(owner, repo), token);
 }
 
-export async function getTree(owner: string, repo: string, branch: string, token: string): Promise<RepoTree> {
-  return github<RepoTree>(`${repoPath(owner, repo)}/git/trees/${encodeURIComponent(branch)}?recursive=1`, token);
+export async function getTree(owner: string, repo: string, treeSha: string, token: string): Promise<RepoTree> {
+  return github<RepoTree>(`${repoPath(owner, repo)}/git/trees/${encodeURIComponent(treeSha)}?recursive=1`, token);
+}
+
+export async function getCommit(owner: string, repo: string, sha: string, token: string): Promise<CommitInfo> {
+  return github<CommitInfo>(`${repoPath(owner, repo)}/git/commits/${encodeURIComponent(sha)}`, token);
+}
+
+export async function getBranchHead(owner: string, repo: string, branch: string, token: string, etag?: string): Promise<{ sha: string; etag: string | null; unchanged: boolean }> {
+  const response = await fetch(`https://api.github.com${repoPath(owner, repo)}/git/ref/heads/${encodeURIComponent(branch)}`, {
+    headers: {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${token}`,
+      'X-GitHub-Api-Version': '2022-11-28',
+      ...(etag ? { 'If-None-Match': etag } : {}),
+    },
+    cache: 'no-store',
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+  });
+  if (response.status === 304) return { sha: '', etag: response.headers.get('ETag') ?? etag ?? null, unchanged: true };
+  if (!response.ok) throw new GitHubError(response.status, '');
+  const ref = await response.json() as { object: { sha: string } };
+  return { sha: ref.object.sha, etag: response.headers.get('ETag'), unchanged: false };
 }
 
 function decodeBase64Bytes(content: string): Uint8Array {

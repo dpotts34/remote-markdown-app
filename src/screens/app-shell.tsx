@@ -16,14 +16,14 @@ interface RouteProps {
 }
 
 function RouteScreen({ settings, route, onSettings, onQueryChange }: RouteProps) {
-  const { files, truncated, updateSha } = useRepositoryFileList();
+  const { files, truncated, refreshVersion, updateSha } = useRepositoryFileList();
   return <>
     {truncated && <p role="alert" class="error incomplete-warning">GitHub returned an incomplete file list. Some notes or folders may be missing.</p>}
     {route.screen === 'note'
-      ? <NoteScreen key={route.path} settings={settings} files={files} path={route.path} heading={route.heading} onBack={() => {
+      ? <NoteScreen key={route.path} settings={settings} files={files} path={route.path} refreshVersion={refreshVersion} heading={route.heading} onBack={() => {
           const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
           goBack(() => routeTo('folder', parent));
-        }} onSaved={updateSha} />
+        }} onOpen={nextPath => routeTo('note', nextPath)} onSaved={updateSha} />
       : <SearchScreen files={files} query={route.screen === 'search' ? route.query : ''} folder={route.screen === 'folder' ? route.path : ''} showHidden={settings.showHidden} onHiddenChange={showHidden => onSettings({ ...settings, showHidden })} onQueryChange={onQueryChange} onOpen={(nextPath, isFolder) => routeTo(isFolder ? 'folder' : 'note', nextPath)} />}
   </>;
 }
