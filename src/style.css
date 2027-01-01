@@ -67,6 +67,12 @@ button:disabled { opacity: .65; cursor: wait; }
 .small-note { margin: 17px 0 0; }
 .home-hint { margin-top: 12px; }
 .offline-message { color: var(--text-muted); margin: 0 0 12px; }
+.sign-out-button { display: block; width: 100%; margin-top: 22px; background: var(--accent-soft); color: var(--link); }
+.reauth-panel { position: fixed; z-index: 20; inset: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); max-width: 620px; margin: auto; overflow-y: auto; box-shadow: 0 18px 70px rgb(0 0 0 / 35%); }
+.confirm-backdrop { position: fixed; z-index: 30; inset: 0; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / 48%); }
+.confirm-panel { width: min(100%, 620px); max-height: min(90dvh, 760px); overflow-y: auto; }
+.confirm-panel button { display: block; width: 100%; margin-top: 10px; }
+.signout-drafts { padding-left: 1.35rem; overflow-wrap: anywhere; }
 
 .retry-button { width: 100%; margin-top: 9px; background: var(--accent-soft); color: var(--link); }
 .error { color: var(--error-text); background: var(--error-surface); border: 1px solid var(--error-border); padding: 11px 12px; border-radius: 9px; }

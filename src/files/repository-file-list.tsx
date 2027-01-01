@@ -1,5 +1,5 @@
 import { createContext, type ComponentChildren } from 'preact';
-import { useContext, useEffect, useState } from 'preact/hooks';
+import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { loadFileList, type NoteFile } from './file-list';
 import type { SavedSettings } from '../session/settings';
 
@@ -23,6 +23,8 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
   const [truncated, setTruncated] = useState(initialFiles?.truncated ?? false);
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
+  const currentSettings = useRef(settings);
+  currentSettings.current = settings;
 
   function reload() {
     setAttempt(value => value + 1);
@@ -43,11 +45,22 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
     setFiles(null);
     setFailed(false);
     const [owner, repo] = settings.repo.split('/');
-    loadFileList(owner, repo, settings.branch, settings.token)
+    const { branch, token } = currentSettings.current;
+    loadFileList(owner, repo, branch, token)
       .then(result => { if (active) { setFiles(result.files); setTruncated(result.truncated); } })
       .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
-  }, [settings.repo, settings.branch, settings.token, initialFiles, attempt]);
+  }, [settings.repo, settings.branch, initialFiles, attempt]);
+
+  useEffect(() => {
+    if (!failed) return;
+    addEventListener('remote-markdown-online', reload);
+    addEventListener('online', reload);
+    return () => {
+      removeEventListener('remote-markdown-online', reload);
+      removeEventListener('online', reload);
+    };
+  }, [failed]);
 
   if (failed) {
     return <>
