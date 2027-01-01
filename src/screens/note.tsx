@@ -9,6 +9,7 @@ import { mathEnricher } from '../markdown/math-enricher';
 import { renderPlainText } from '../markdown/plain-text';
 import { renderMarkdownAsync } from '../markdown/render';
 import { finishScrollRestore, restoreScrollPosition } from '../routes/scroll';
+import { toggleTaskMarker } from '../markdown/toggle-task-marker';
 import { NotTextError } from '../files/text-content';
 import type { SavedSettings } from '../session/settings';
 
@@ -114,6 +115,30 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
   }, [editing, path, files, state.status, displayText]);
 
   useEffect(() => {
+    if (editing || rendered?.path !== path) return;
+    for (const checkbox of article.current?.querySelectorAll<HTMLInputElement>('input[type="checkbox"][data-source-line]') ?? []) {
+      if (checkbox.dataset.embedded === 'true' || checkbox.closest('.embedded-note-body')) continue;
+      checkbox.disabled = false;
+    }
+  }, [editing, path, rendered]);
+
+  function onArticleClick(event: MouseEvent) {
+    const checkbox = event.target;
+    if (!(checkbox instanceof HTMLInputElement) || checkbox.type !== 'checkbox') return;
+    if (checkbox.dataset.embedded === 'true' || checkbox.closest('.embedded-note-body')) return;
+    const sourceLine = Number(checkbox.dataset.sourceLine);
+    const text = readDraft(settings.repo, path)?.text ?? displayText;
+    const updated = Number.isInteger(sourceLine) && sourceLine > 0
+      ? toggleTaskMarker(text, sourceLine, checkbox.checked)
+      : null;
+    if (updated === null) {
+      checkbox.checked = !checkbox.checked;
+      return;
+    }
+    if (updated !== text) persist(updated);
+  }
+
+  useEffect(() => {
     if (state.status !== 'ready' || editing || rendered?.path !== path || rendered.source !== displayText) return;
     if (!restoreScrollPosition() && heading) {
       const id = heading.startsWith('^') ? heading.slice(1) : headingId(heading);
@@ -125,6 +150,13 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
   function persist(text: string) {
     if (state.status !== 'ready') return;
     const latest = readDraft(settings.repo, path);
+    const baseText = latest?.baseText.startsWith('\uFEFF') ? latest.baseText.slice(1) : latest?.baseText;
+    if (latest && latest.baseSha !== null && text === baseText) {
+      const removed = removeDraft(settings.repo, path);
+      setStorageError(!removed);
+      setState({ ...state, draft: removed ? null : latest });
+      return;
+    }
     const draft: NoteDraft = latest
       ? { ...latest, text }
       : { repo: settings.repo, path, text, baseText: state.text, baseSha: state.sha, sha: state.sha };
@@ -203,9 +235,10 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
       <div class="note-actions">
         <button onClick={() => { setEditing(true); setMessage(''); }} disabled={saving}>Edit</button>
         {state.draft && <button class="secondary-button" onClick={discard}>Discard draft</button>}
+        {state.draft && <button class="secondary-button" onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>}
       </div>
-      {rendered?.path === path && rendered.source === displayText
-        ? <article ref={article} class="markdown-body" dangerouslySetInnerHTML={{ __html: rendered.content }} />
+      {rendered?.path === path
+        ? <article ref={article} class="markdown-body" onClick={onArticleClick} dangerouslySetInnerHTML={{ __html: rendered.content }} />
         : <p role="status">Rendering note…</p>}
     </>}
   </main>;

@@ -108,7 +108,7 @@ button:disabled { opacity: .65; cursor: wait; }
 .markdown-body .diagram-error { white-space: pre-wrap; overflow-wrap: anywhere; }
 .markdown-body table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 .markdown-body th, .markdown-body td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; }
-.markdown-body input[type=checkbox] { width: 18px; height: 18px; vertical-align: middle; accent-color: var(--accent); }
+.markdown-body input[type=checkbox] { width: 44px; height: 44px; margin: 0 .25rem 0 0; vertical-align: middle; accent-color: var(--accent); cursor: pointer; }
 .markdown-properties { margin: 0 0 1rem; border-bottom: 1px solid var(--border); color: var(--text-muted); }
 .markdown-properties summary { padding: .6rem 0; cursor: pointer; font-size: .82rem; font-weight: 650; }
 .markdown-properties dl { display: grid; grid-template-columns: minmax(0, 1fr) 2fr; gap: .35rem .8rem; margin: 0 0 .8rem; font-size: .82rem; }
