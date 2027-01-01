@@ -130,6 +130,20 @@ test('browser Back restores the previous note scroll position', async ({ page })
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(position);
 });
 
+test('a callout without a title keeps its first line as content', async ({ page }) => {
+  const github = new StandInGitHub({ files: new Map([['Journal/Untitled.md', '> [!note]\n> First line.\n> Second line.']]) });
+  await github.install(page);
+  await page.goto('/');
+  await page.getByLabel('Notes repository').fill('demo/notes');
+  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
+  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await page.getByRole('link', { name: 'Journal' }).click();
+  await page.getByRole('link', { name: 'Untitled' }).click();
+  await expect(page.locator('.markdown-callout-content')).toContainText('First line.');
+  await expect(page.locator('.markdown-callout-content')).toContainText('Second line.');
+  await expect(page.locator('.callout-heading')).toHaveText('note');
+});
+
 test('same-note block links scroll without fetching the note again', async ({ page }) => {
   const github = await connected(page);
   const blobPath = `/repos/demo/notes/git/blobs/`;

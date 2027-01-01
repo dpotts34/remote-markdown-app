@@ -9,10 +9,10 @@ export function callouts(md: MarkdownIt): void {
       const first = tokens[index + 1];
       if (first?.type !== 'paragraph_open' || tokens[index + 2]?.type !== 'inline') continue;
       const inline = tokens[index + 2];
-      const match = /^\[!([\w-]+)\]([+-])?\s*([^\r\n]*)(?:\r?\n)?/.exec(inline.content);
+      const match = /^\[!([\w-]+)\]([+-])?[ \t]*([^\r\n]*)(?:\r?\n)?/.exec(inline.content);
       if (!match) continue;
       const type = match[1].toLowerCase();
-      const title = match[3].trim() || `${type[0].toUpperCase()}${type.slice(1)}`;
+      const title = match[3].trim();
       open.attrSet('class', `markdown-callout callout-${type}`);
       open.attrSet('data-callout-type', type);
       open.attrSet('data-callout-title', title);
@@ -28,7 +28,8 @@ export function callouts(md: MarkdownIt): void {
     if (!token.attrGet('class')?.includes('markdown-callout')) return '<blockquote>';
     const fold = token.attrGet('data-callout-fold');
     const type = `<span class="callout-type">${md.utils.escapeHtml(token.attrGet('data-callout-type') ?? '')}</span>`;
-    const title = `<span class="callout-title">${md.utils.escapeHtml(token.attrGet('data-callout-title') ?? '')}</span>`;
+    const titleText = token.attrGet('data-callout-title');
+    const title = titleText ? `<span class="callout-title">${md.utils.escapeHtml(titleText)}</span>` : '';
     if (!fold) return `<aside class="${token.attrGet('class')}"><div class="callout-heading">${type}${title}</div><div class="markdown-callout-content">`;
     const open = fold === '+' ? ' open' : '';
     return `<aside class="${token.attrGet('class')}"><details${open}><summary>${type}${title}</summary><div class="markdown-callout-content">`;

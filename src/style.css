@@ -104,6 +104,10 @@ button:disabled { opacity: .65; cursor: wait; }
 .markdown-callout { display: block; margin: 1rem 0; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 10px; padding: .1rem .85rem; background: var(--surface-raised); color: inherit; }
 .markdown-callout details > summary, .markdown-callout .callout-heading { display: flex; align-items: baseline; gap: .55rem; padding: .65rem 0; font-weight: 700; }
 .markdown-callout details > summary { cursor: pointer; }
+.markdown-callout details > summary::after { content: "▸"; margin-left: auto; color: var(--text-subtle); }
+.markdown-callout details[open] > summary::after { content: "▾"; }
+.callout-warning, .callout-caution, .callout-attention, .callout-danger, .callout-error, .callout-failure, .callout-fail, .callout-missing, .callout-bug { border-left-color: var(--error-text); }
+.markdown-body .task-list-item { list-style: none; margin-left: -1.5rem; }
 .callout-type { color: var(--text-subtle); font-size: .75em; font-weight: 750; letter-spacing: .035em; text-transform: uppercase; }
 .markdown-callout-content { padding-bottom: .55rem; }
 .markdown-callout .markdown-callout { margin: .6rem 0; }
