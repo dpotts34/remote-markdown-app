@@ -21,10 +21,12 @@ export interface MarkdownEnricher {
 }
 
 function createMarkdown(enrichers: MarkdownEnricher[] = []): MarkdownIt {
-  const markdown = new MarkdownIt({ html: false, linkify: true, breaks: false }).use(taskLists, { enabled: false });
+  const markdown = new MarkdownIt({ html: false, linkify: true, breaks: true }).use(taskLists, { enabled: false });
+  markdown.linkify.set({ fuzzyLink: false });
   markdown.use(embedPlaceholders).use(wikilinks).use(noteLinks).use(callouts).use(highlights).use(tags).use(comments).use(headingAnchors).use(taskSourceLines);
 
   markdown.validateLink = value => {
+    if (value.startsWith('#')) return true;
     const pathname = value.split(/[?#]/, 1)[0];
     if (!value.startsWith('/') && !value.includes(':') && /\.(?:md|png|jpe?g|gif|webp|bmp|ico|svg|avif|heic|pdf)$/i.test(pathname)) return true;
     try {
@@ -121,8 +123,13 @@ function prepareImages(tokens: Token[], files: NoteFile[], currentPath: string):
       if (size[2]) token.attrSet('height', size[2]);
     }
     if (/^https:\/\//i.test(source)) {
-      token.attrSet('referrerpolicy', 'no-referrer');
-      token.attrSet('loading', 'lazy');
+      const url = new URL(source);
+      const description = alt || url.hostname;
+      token.type = 'html_inline';
+      token.tag = '';
+      token.nesting = 0;
+      token.content = `<a href="${escapeHtml(source)}" target="_blank" rel="noopener noreferrer">${escapeHtml(description)}</a>`;
+      token.attrs = null;
       continue;
     }
     const resolved = resolveAttachmentLink(source, files, currentPath);

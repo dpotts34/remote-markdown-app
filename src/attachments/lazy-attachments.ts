@@ -28,7 +28,8 @@ export function observeAttachments(root: HTMLElement, options: Options): () => v
     for (const entry of entries) {
       if (!entry.isIntersecting) continue;
       const element = entry.target;
-      observer.unobserve(element);
+      if (element instanceof HTMLElement && element.dataset.loading === 'true') continue;
+      if (element instanceof HTMLElement) element.dataset.loading = 'true';
       if (element instanceof HTMLImageElement) void loadImage(element);
       else if (element instanceof HTMLElement && element.classList.contains('embedded-note-placeholder')) {
         const chain = JSON.parse(element.dataset.embedChain ?? JSON.stringify([options.currentPath])) as string[];
@@ -66,9 +67,16 @@ export function observeAttachments(root: HTMLElement, options: Options): () => v
           if (shift) window.scrollBy(0, shift);
         }
       }, { once: true });
+      observer.unobserve(image);
       image.src = url;
+      delete image.dataset.loading;
     } catch {
-      if (active) image.replaceWith(document.createTextNode(`Could not load attachment: ${file.name}`));
+      options.cache.delete(file.sha);
+      if (active) {
+        image.alt = `Could not load attachment: ${file.name}`;
+        image.removeAttribute('src');
+        delete image.dataset.loading;
+      }
     }
   }
 
@@ -98,6 +106,8 @@ export function observeAttachments(root: HTMLElement, options: Options): () => v
       const section = selectSection(markdown, embed.dataset.embedHeading ?? '');
       const html = await renderMarkdownAsync(section, options.files, file.path, [mathEnricher, diagramEnricher], false);
       if (!active) return;
+      observer.unobserve(embed);
+      delete embed.dataset.loading;
       embed.replaceChildren(link);
       const body = document.createElement('div');
       body.className = 'embedded-note-body';
@@ -111,7 +121,11 @@ export function observeAttachments(root: HTMLElement, options: Options): () => v
       });
       observeWithin(body);
     } catch {
-      if (active) embed.textContent = `Could not load embedded note: ${title}`;
+      options.noteCache.delete(file.sha);
+      if (active) {
+        embed.textContent = `Could not load embedded note: ${title}`;
+        delete embed.dataset.loading;
+      }
     }
   }
 

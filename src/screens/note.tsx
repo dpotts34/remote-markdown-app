@@ -190,7 +190,7 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
     const content = markdown
       ? renderMarkdownAsync(displayText, files, path, [mathEnricher, diagramEnricher])
       : Promise.resolve(renderPlainText(displayText));
-    void content.then(html => {
+    void content.catch(() => markdown ? renderMarkdownAsync(displayText, files, path) : Promise.resolve(renderPlainText(displayText))).then(html => {
       if (active && version === renderVersion.current) setRendered({ path, source: displayText, content: html, files, version });
     });
     return () => {
@@ -245,7 +245,7 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
     if (scrollRestoreKey.current === key) return;
     scrollRestoreKey.current = key;
     if (!restoreScrollPosition() && heading) {
-      const id = heading.startsWith('^') ? heading.slice(1) : headingId(heading);
+      const id = heading.startsWith('^') ? heading.slice(1) : `h-${headingId(heading)}`;
       article.current?.querySelector<HTMLElement>(`#${CSS.escape(id)}`)?.scrollIntoView({ block: 'start' });
     }
     finishScrollRestore();
