@@ -20,7 +20,7 @@ function RouteScreen({ settings, route, onSettings, onQueryChange }: RouteProps)
   return <>
     {truncated && <p role="alert" class="error incomplete-warning">GitHub returned an incomplete file list. Some notes or folders may be missing.</p>}
     {route.screen === 'note'
-      ? <NoteScreen key={route.path} settings={settings} files={files} path={route.path} onBack={() => {
+      ? <NoteScreen key={route.path} settings={settings} files={files} path={route.path} heading={route.heading} onBack={() => {
           const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
           goBack(() => routeTo('folder', parent));
         }} />
