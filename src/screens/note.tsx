@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { getBlob } from '../github/api';
 import { isTextFile, type NoteFile } from '../files/file-list';
-import { renderMarkdown } from '../markdown/render';
-import { renderPlainText } from '../markdown/plain-text';
 import { NotTextError } from '../files/text-content';
+import { diagramEnricher } from '../markdown/diagram-enricher';
+import { mathEnricher } from '../markdown/math-enricher';
+import { renderPlainText } from '../markdown/plain-text';
+import { renderMarkdownAsync } from '../markdown/render';
 import { headingId } from '../markdown/heading-id';
 import { finishScrollRestore, restoreScrollPosition } from '../routes/scroll';
 import type { SavedSettings } from '../session/settings';
@@ -42,7 +44,7 @@ export function NoteScreen({ settings, files, path, heading, onBack }: Props) {
         const markdown = await getBlob(owner, repo, file.sha, settings.token);
         const displayText = markdown.startsWith('\uFEFF') ? markdown.slice(1) : markdown;
         const content = path.toLowerCase().endsWith('.md')
-          ? renderMarkdown(displayText, files, path)
+          ? await renderMarkdownAsync(displayText, files, path, [mathEnricher, diagramEnricher])
           : renderPlainText(displayText);
         if (active) setState({ path, status: 'ready', content });
       } catch (error) {

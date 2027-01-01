@@ -1,7 +1,7 @@
 import MarkdownIt, { type Token } from 'markdown-it';
 import taskLists from 'markdown-it-task-lists';
-import DOMPurify from 'dompurify';
 import type { NoteFile } from '../files/file-list';
+import { sanitizeMarkdown } from './sanitize';
 import { wikilinks } from './wikilinks';
 import { embedPlaceholders } from './embed-placeholders';
 import { noteLinks } from './note-links';
@@ -90,7 +90,7 @@ export function renderMarkdown(source: string, files?: NoteFile[], currentPath?:
   const environment = { files, currentPath, sourceLineOffset: document.lineOffset };
   const tokens = markdown.parse(document.source, environment);
   const rendered = markdown.renderer.render(tokens, markdown.options, environment);
-  return sanitize(document.properties + rendered);
+  return sanitizeMarkdown(document.properties + rendered);
 }
 
 export async function renderMarkdownAsync(
@@ -106,14 +106,5 @@ export async function renderMarkdownAsync(
   for (const enricher of enrichers) {
     if (enricher.hasRelevantTokens(tokens)) await enricher.enrich(tokens, markdown);
   }
-  return sanitize(document.properties + markdown.renderer.render(tokens, markdown.options, environment));
-}
-
-function sanitize(rendered: string): string {
-  return DOMPurify.sanitize(rendered, {
-    ALLOWED_TAGS: ['a', 'aside', 'blockquote', 'br', 'code', 'dd', 'del', 'details', 'div', 'dl', 'dt', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'input', 'li', 'mark', 'ol', 'p', 'pre', 's', 'strong', 'summary', 'table', 'tbody', 'td', 'th', 'thead', 'tr', 'ul', 'span', 'svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text', 'tspan', 'defs', 'clippath', 'math', 'mrow', 'mi', 'mn', 'mo', 'ms', 'mtext', 'mspace', 'msup', 'msub', 'msubsup', 'mfrac', 'msqrt', 'mroot', 'mstyle', 'mover', 'munder', 'munderover', 'mtable', 'mtr', 'mtd', 'semantics', 'annotation'],
-    ALLOWED_ATTR: ['href', 'target', 'rel', 'type', 'checked', 'disabled', 'class', 'id', 'open', 'data-source-line', 'xmlns', 'viewBox', 'd', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'width', 'height', 'fill', 'stroke', 'stroke-width', 'points', 'transform', 'clip-path', 'role', 'aria-label', 'aria-roledescription', 'focusable', 'preserveAspectRatio', 'encoding', 'stroke-linecap', 'text-anchor', 'data-id'],
-    FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed'],
-    FORBID_ATTR: ['style'],
-  }).replace(/<input type=\"checkbox\"/g, '<input type=\"checkbox\" disabled');
+  return sanitizeMarkdown(document.properties + markdown.renderer.render(tokens, markdown.options, environment));
 }
