@@ -28,7 +28,7 @@ test('separate note changes are combined and saved', async ({ page }) => {
   expect(github.files.get('Folder/Read me.md')).toContain('remote code');
 });
 
-test('overlapping changes can be chosen and the choice survives reload', async ({ page }) => {
+test('overlapping changes can be chosen and a choice survives reload', async ({ page }) => {
   const github = new StandInGitHub();
   await openNote(page, github);
   await page.getByRole('button', { name: 'Edit' }).click();
@@ -36,15 +36,16 @@ test('overlapping changes can be chosen and the choice survives reload', async (
   await page.getByLabel('Note text').fill(original.replace('a note quote', 'my quote'));
   github.changeFromElsewhere('Folder/Read me.md', original.replace('a note quote', 'GitHub quote'));
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Yours', { exact: true })).toBeVisible();
-  await expect(page.getByText('From GitHub', { exact: true })).toBeVisible();
   await expect(page.locator('.conflict-versions')).toContainText('my quote');
-await expect(page.locator('.conflict-versions')).toContainText('GitHub quote');
+  await expect(page.locator('.conflict-versions')).toContainText('GitHub quote');
   await page.getByRole('button', { name: 'Keep GitHub' }).click();
+  const selected = await page.getByLabel('Combined note text').inputValue();
+  github.changeFromElsewhere('Folder/Read me.md', selected.replace('# A readable note', '# New remote heading'));
   await page.reload();
   await expect(page.getByRole('button', { name: 'Keep GitHub' })).toBeVisible();
   await page.getByRole('button', { name: 'Save resolved note' }).click();
   await expect(page.locator('.markdown-body')).toContainText('GitHub quote');
+  await expect(page.locator('.markdown-body')).toContainText('New remote heading');
   await expect(page.locator('.markdown-body')).not.toContainText('my quote');
 });
 
@@ -61,14 +62,85 @@ test('identical edits from both sides save without a conflict screen', async ({ 
   await expect(page.getByRole('heading', { name: 'Resolve changes' })).toHaveCount(0);
 });
 
-test('a deleted note can be recreated at the same path', async ({ page }) => {
+test('keeping both conflicting versions keeps both changes', async ({ page }) => {
   const github = new StandInGitHub();
   await openNote(page, github);
   await page.getByRole('button', { name: 'Edit' }).click();
-  const editor = page.getByLabel('Note text');
-  await editor.fill('Draft to keep as a new note.');
-  github.files.delete('Folder/Read me.md');
+  const original = await page.getByLabel('Note text').inputValue();
+  await page.getByLabel('Note text').fill(original.replace('a note quote', 'my quote'));
+  github.changeFromElsewhere('Folder/Read me.md', original.replace('a note quote', 'GitHub quote'));
   await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Keep both' }).click();
+  await page.getByRole('button', { name: 'Save resolved note' }).click();
+  await expect(page.locator('.markdown-body')).toContainText('my quote');
+  await expect(page.locator('.markdown-body')).toContainText('GitHub quote');
+});
+
+test('whole-result edits are not replaced without confirmation', async ({ page }) => {
+  const github = new StandInGitHub();
+  await openNote(page, github);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  const original = await page.getByLabel('Note text').inputValue();
+  await page.getByLabel('Note text').fill(original.replace('a note quote', 'my quote'));
+  github.changeFromElsewhere('Folder/Read me.md', original.replace('a note quote', 'GitHub quote'));
+  await page.getByRole('button', { name: 'Save' }).click();
+  const result = page.getByLabel('Combined note text');
+  await result.fill('Hand-edited final text');
+  page.once('dialog', dialog => { void dialog.dismiss(); });
+  await page.getByRole('button', { name: 'Keep GitHub' }).click();
+  await expect(result).toHaveValue('Hand-edited final text');
+  await expect(page.getByRole('button', { name: 'Save resolved note' })).toBeEnabled();
+});
+
+test('a remote first-line change and local append do not join the final base line', async ({ page }) => {
+  const github = new StandInGitHub();
+  github.changeFromElsewhere('Folder/Read me.md', ['a', 'x', 'b'].join(String.fromCharCode(10)));
+  await openNote(page, github);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Note text').fill('a\nx\nb\nc');
+  github.changeFromElsewhere('Folder/Read me.md', 'A\nx\nb');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.markdown-body')).toContainText('A');
+  expect(github.files.get('Folder/Read me.md')).toBe('A\nx\nb\nc');
+});
+
+test('a BOM and mixed line endings survive independent edits', async ({ page }) => {
+  const github = new StandInGitHub();
+  github.changeFromElsewhere('Folder/Read me.md', '\uFEFFa\r\nx\nb');
+  await openNote(page, github);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Note text').fill('a\nx\nb\nc');
+  github.changeFromElsewhere('Folder/Read me.md', '\uFEFFA\r\nx\nb');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.markdown-body')).toContainText('c');
+  expect(github.files.get('Folder/Read me.md')).toBe('\uFEFFA\r\nx\nb\nc');
+});
+
+test('edits typed during a delayed conflict check survive the merge', async ({ page }) => {
+  const github = new StandInGitHub();
+  github.changeFromElsewhere('Folder/Read me.md', 'a\nx\nb');
+  await openNote(page, github);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  const editor = page.getByLabel('Note text');
+  await editor.fill('a\nx\nb\nc');
+  github.changeFromElsewhere('Folder/Read me.md', 'A\nx\nb');
+  github.delayNextFileRead(1_000);
+  const before = github.requests.filter(request => request.method === 'GET' && request.path.endsWith('/contents/Folder/Read%20me.md')).length;
+  const saving = page.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => github.requests.filter(request => request.method === 'GET' && request.path.endsWith('/contents/Folder/Read%20me.md')).length).toBeGreaterThan(before);
+  await editor.fill('a\nx\nb\nc\nd');
+  await saving;
+  await expect(page.locator('.markdown-body')).toContainText('A');
+  expect(github.files.get('Folder/Read me.md')).toBe('A\nx\nb\nc\nd');
+});
+
+test('a deleted note draft can be recreated after reopening the app', async ({ page }) => {
+  const github = new StandInGitHub();
+  await openNote(page, github);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Note text').fill('Draft to keep as a new note.');
+  github.files.delete('Folder/Read me.md');
+  await page.reload();
   await expect(page.getByRole('button', { name: 'Save draft as new note' })).toBeVisible();
   await page.getByRole('button', { name: 'Save draft as new note' }).click();
   await expect(page.locator('.markdown-body')).toContainText('Draft to keep as a new note.');

@@ -15,20 +15,15 @@ export function ConflictScreen({ draft, onDraft, onSave, onDiscard, saving }: Pr
   const currentText = conflict?.currentText ?? '';
   const unknownBase = draft.baseSha === null || draft.baseSha !== draft.sha;
   const merge = combineLines(draft.baseText, conflict?.draftText ?? draft.text, currentText);
-  const parts = unknownBase ? [{ start: 0, end: 1, yours: conflict?.draftText ?? draft.text, theirs: currentText }] : merge.conflicts;
+  const parts = unknownBase ? [{ start: 0, end: 1, yours: conflict?.draftText ?? draft.text, theirs: currentText, yoursContext: conflict?.draftText ?? draft.text, theirsContext: currentText }] : merge.conflicts;
   const choices = conflict?.choices ?? parts.map(() => null);
   const [editing, setEditing] = useState(false);
   const decided = editing || choices.length === 0 || choices.every(choice => choice !== null);
 
-  function nearby(text: string, part: string): string {
-    const at = text.indexOf(part);
-    if (at < 0) return text;
-    const before = text.slice(0, at).split(/\r\n|\r|\n/).slice(-2);
-    const after = text.slice(at + part.length).split(/\r\n|\r|\n/).slice(0, 2);
-    return [...before, part, ...after].filter(Boolean).join('\n');
-  }
 
   function choose(index: number, choice: 'yours' | 'theirs' | 'both') {
+    if (editing && !window.confirm('Replace your whole-result edits with this choice?')) return;
+    setEditing(false);
     const next = [...choices];
     next[index] = choice;
     const selected = combineLines(draft.baseText, conflict?.draftText ?? draft.text, currentText);
@@ -56,8 +51,8 @@ export function ConflictScreen({ draft, onDraft, onSave, onDiscard, saving }: Pr
     {parts.map((part, index) => <section class="conflict-part" key={`${part.start}-${index}`}>
       <h3>Part {index + 1}</h3>
       <div class="conflict-versions">
-        <div><strong>Yours</strong><pre>{nearby(conflict?.draftText ?? draft.text, part.yours) || '(nothing)'}</pre></div>
-        <div><strong>From GitHub</strong><pre>{nearby(currentText, part.theirs) || '(nothing)'}</pre></div>
+        <div><strong>Yours</strong><pre>{part.yoursContext || '(nothing)'}</pre></div>
+        <div><strong>From GitHub</strong><pre>{part.theirsContext || '(nothing)'}</pre></div>
       </div>
       <div class="conflict-actions">
         <button onClick={() => choose(index, 'yours')} aria-pressed={choices[index] === 'yours'}>Keep yours</button>

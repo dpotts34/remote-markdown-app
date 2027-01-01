@@ -148,6 +148,7 @@ export function restoreLineEndings(baseText: string, editedText: string): string
   const base = splitLines(bom ? baseText.slice(1) : baseText);
   const edited = splitLines(editedText);
   if (editedText === (bom ? baseText.slice(1) : baseText)) return baseText;
+  if (editedText.includes('\r')) return bom + editedText;
   const endings = new Set(base.map(line => line.ending).filter(Boolean));
   if (endings.size <= 1) return bom + preserveCommonEndings(edited, [...endings][0] ?? '\n');
 
