@@ -6,6 +6,7 @@ export interface NoteDraft {
   baseSha: string | null;
   sha: string;
   lastSentHash?: string;
+  conflict?: { currentText: string; currentSha: string; draftText: string; choices: Array<'yours' | 'theirs' | 'both' | 'edit' | null>; };
 }
 
 const memoryDrafts = new Map<string, NoteDraft>();

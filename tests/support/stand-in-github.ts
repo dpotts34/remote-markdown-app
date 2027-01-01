@@ -316,7 +316,7 @@ export class StandInGitHub {
           return;
         }
         const newSha = sha1('blob', Buffer.from(saved, 'utf8'));
-        await fulfill({ status: content === undefined ? 201 : 200, json: { content: { name: path.slice(path.lastIndexOf('/') + 1), path, sha: newSha, size: Buffer.byteLength(saved, 'utf8'), type: 'file' }, commit: { sha: sha1('commit', `${newSha}${body.message}`), message: body.message } } });
+        await fulfill({ status: content === undefined ? 201 : 200, json: { content: { name: path.slice(path.lastIndexOf('/') + 1), path, sha: newSha, size: Buffer.byteLength(saved, 'utf8'), type: 'file' }, commit: { sha: sha1('commit', `${newSha}${body.message}`), message: body.message, parents: [{ sha: tree.commitSha }] } } });
         return;
       }
     }

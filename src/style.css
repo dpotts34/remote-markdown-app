@@ -91,6 +91,18 @@ button:disabled { opacity: .65; cursor: wait; }
 .note-panel textarea { display: block; width: 100%; height: min(56dvh, calc(var(--visible-height, 100dvh) - 250px)); min-height: 150px; max-height: 60dvh; resize: vertical; padding: 13px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); color: var(--text); font: 16px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .note-panel textarea:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .draft-indicator { color: var(--text-soft); background: var(--accent-soft); border-radius: 8px; padding: 9px 12px; }
+.conflict-panel { border-top: 1px solid var(--border); padding-top: 8px; }
+.conflict-panel h2 { font-size: 1.25rem; }
+.conflict-part { margin: 16px 0; padding: 14px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-raised); }
+.conflict-part h3 { margin: 0 0 10px; font-size: 1rem; }
+.conflict-versions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.conflict-versions > div { min-width: 0; }
+.conflict-versions strong { display: block; margin-bottom: 5px; color: var(--accent); }
+.conflict-versions pre { max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px; margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.conflict-actions, .deleted-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.conflict-actions button { flex: 1 1 120px; }
+.conflict-actions button[aria-pressed="true"] { outline: 3px solid var(--focus); outline-offset: 1px; }
+@media (min-width: 560px) { .conflict-versions { grid-template-columns: 1fr 1fr; } }
 .markdown-body h1, .markdown-body h2, .markdown-body h3 { line-height: 1.25; margin: 1.5em 0 .55em; }
 .markdown-body h1:first-child, .markdown-body h2:first-child, .markdown-body h3:first-child { margin-top: 0; }
 .markdown-body p, .markdown-body ul, .markdown-body ol, .markdown-body blockquote { margin: .8em 0; }
