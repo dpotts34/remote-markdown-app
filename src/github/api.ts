@@ -26,8 +26,6 @@ async function github<T>(path: string, token: string): Promise<T> {
       Accept: 'application/vnd.github+json',
       Authorization: `Bearer ${token}`,
       'X-GitHub-Api-Version': '2022-11-28',
-      'Cache-Control': 'no-cache',
-      Pragma: 'no-cache',
     },
     cache: 'no-store',
     credentials: 'omit',

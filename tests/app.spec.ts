@@ -1,74 +1,42 @@
 import { expect, test, type Page } from '@playwright/test';
+import { DEFAULT_REPO, FIXTURE_TOKEN, StandInGitHub } from './support/stand-in-github';
 
-const files = [
-  { path: 'Folder/Read me.md', type: 'blob', sha: 'note-sha' },
-  { path: 'Folder/Nested/Child.md', type: 'blob', sha: 'child-sha' },
-  { path: '.hidden/Secret.md', type: 'blob', sha: 'hidden-sha' },
-  { path: '.hidden.md', type: 'blob', sha: 'hidden-file-sha' },
-  { path: 'Symbols/Crème #100%?.md', type: 'blob', sha: 'special-sha' },
-  { path: 'image.png', type: 'blob', sha: 'image-sha' },
-];
-const markdown = `# A readable note
-
-| Item | Value |
-| --- | --- |
-| Made up | Safe |
-
-- [x] finished
-- second item
-
-> a note quote
-
-\`inline code\`
-
-\`\`\`txt
-sample code
-\`\`\`
-
-[Web link](https://example.org)
-
-<script>window.pwned = true</script><img src=x onerror="window.pwned = true">`;
-
-async function installGithub(page: Page) {
-  await page.route('https://api.github.com/**', async route => {
-    const url = new URL(route.request().url());
-    if (url.pathname === '/repos/demo/notes') {
-      return route.fulfill({ json: { default_branch: 'main' } });
-    }
-    if (url.pathname === '/repos/demo/notes/git/trees/main') {
-      return route.fulfill({ json: { sha: 'tree-sha', truncated: false, tree: files } });
-    }
-    if (url.pathname === '/repos/demo/notes/git/blobs/note-sha') {
-      return route.fulfill({ json: { encoding: 'base64', content: Buffer.from(markdown).toString('base64') } });
-    }
-    if (url.pathname === '/repos/demo/notes/git/blobs/child-sha') {
-      return route.fulfill({ json: { encoding: 'base64', content: Buffer.from('# Child').toString('base64') } });
-    }
-    if (url.pathname === '/repos/demo/notes/git/blobs/special-sha') {
-      return route.fulfill({ json: { encoding: 'base64', content: Buffer.from('# Special characters').toString('base64') } });
-    }
-    return route.fulfill({ status: 404, json: { message: 'Not Found' } });
-  });
-}
-
-async function signIn(page: import('@playwright/test').Page) {
-  await installGithub(page);
+async function enterRepo(page: Page, repo = DEFAULT_REPO, token = FIXTURE_TOKEN) {
   await page.goto('/');
-  await page.getByLabel('Notes repository').fill('demo/notes');
-  await page.getByLabel('Access token').fill('github_pat_test_only');
+  await page.getByLabel('Notes repository').fill(repo);
+  await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Connect repository' }).click();
 }
 
-test('setup links to a scoped fine-grained token and opens the notes folder', async ({ page }) => {
+async function connected(page: Page, github = new StandInGitHub(), repo = DEFAULT_REPO) {
+  await github.install(page);
+  await enterRepo(page, repo);
+  await expect(page.getByRole('heading', { name: 'Folders' }), github.lastFailure).toBeVisible();
+  return github;
+}
+
+test('setup has clear instructions and links to a one-year, write-enabled token', async ({ page }) => {
+  await new StandInGitHub().install(page);
   await page.goto('/');
-  const tokenLink = page.getByRole('link', { name: 'Create an access token' });
-  await expect(tokenLink).toHaveAttribute('href', /settings\/personal-access-tokens\/new\?name=.*expires_in=one_year&contents=write/);
-  await expect(page.getByText(/restrict the token to only the repository/i)).toBeVisible();
-  await signIn(page);
-  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
-  await expect(page.getByText('.hidden', { exact: true })).toHaveCount(0);
+  const link = page.getByRole('link', { name: 'Create an access token' });
+  const url = new URL(await link.getAttribute('href') ?? '');
+  expect(url.searchParams.get('name')).toBe('Remote Markdown Reader');
+  expect(url.searchParams.get('expires_in')).toBe('365');
+  expect(url.searchParams.get('contents')).toBe('write');
+  await expect(page.getByText('YOUR NOTES, PRIVATE BY DESIGN')).toHaveCount(0);
+  await expect(page.getByText(/select only the repository that holds your notes/i)).toBeVisible();
+  await expect(page.getByText(/does not save changes yet/i)).toHaveCount(0);
+});
+
+test('a valid token opens folders and renders safe Markdown', async ({ page }) => {
+  const tokenDestinations: string[] = [];
+  page.on('request', request => {
+    if (request.headers()['authorization'] === `Bearer ${FIXTURE_TOKEN}`) tokenDestinations.push(request.url());
+  });
+  const github = await connected(page);
+  expect(tokenDestinations.every(value => new URL(value).origin === 'https://api.github.com')).toBeTruthy();
+  await expect(page.getByRole('link', { name: '.hidden', exact: true })).toHaveCount(0);
   await page.getByRole('link', { name: 'Folder' }).click();
-  await expect(page.getByRole('link', { name: 'Read me' })).toBeVisible();
   await page.getByRole('link', { name: 'Read me' }).click();
   await expect(page.getByRole('heading', { name: 'A readable note' })).toBeVisible();
   await expect(page.getByRole('table')).toBeVisible();
@@ -76,23 +44,130 @@ test('setup links to a scoped fine-grained token and opens the notes folder', as
   await expect(page.getByText('second item')).toBeVisible();
   await expect(page.getByText('a note quote')).toBeVisible();
   await expect(page.getByText('sample code')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Web link' })).toHaveAttribute('href', 'https://example.org');
+  const web = page.getByRole('link', { name: 'Web link' });
+  await expect(web).toHaveAttribute('target', '_blank');
+  await expect(web).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(page.locator('a[href^="javascript:"]')).toHaveCount(0);
+  await expect(page.getByText('Dangerous link')).toBeVisible();
   expect(await page.evaluate(() => (window as Window & { pwned?: boolean }).pwned)).toBeUndefined();
   expect(await page.locator('script').evaluateAll(nodes => nodes.every(node => !node.textContent?.includes('pwned')))).toBeTruthy();
+  expect(github.files.size).toBeGreaterThan(0);
 });
 
-test('folders, special paths, and back navigation work with formatted notes', async ({ page }) => {
-  await signIn(page);
+test('folders keep their parent route and never expose a sign-out control', async ({ page }) => {
+  await connected(page);
+  await expect(page.getByRole('button', { name: 'Back to setup' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Folder' }).click();
+  await page.getByRole('link', { name: 'Nested' }).click();
+  await page.getByRole('button', { name: 'Back to folder' }).click();
+  await expect(page.getByRole('link', { name: 'Nested' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to folder' }).click();
+  await expect(page.getByRole('link', { name: 'Folder' })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('remote-markdown-settings'))).toContain(FIXTURE_TOKEN);
+});
+
+test('special characters in file paths open and back returns to the same folder', async ({ page }) => {
+  await connected(page);
   await page.getByRole('link', { name: 'Symbols' }).click();
-  const special = page.getByRole('link', { name: 'Crème #100%?' });
-  await expect(special).toBeVisible();
-  await special.click();
+  await page.getByRole('link', { name: 'Crème #100%?' }).click();
   await expect(page.getByRole('heading', { name: 'Special characters' })).toBeVisible();
   await page.getByRole('button', { name: 'Back to folder' }).click();
   await expect(page.getByRole('link', { name: 'Crème #100%?' })).toBeVisible();
 });
 
-test('the page blocks connections outside GitHub and uses no remote scripts', async ({ page }) => {
+test('unknown repositories and invalid tokens show a plain setup error', async ({ page }) => {
+  const github = new StandInGitHub();
+  await github.install(page);
+  await enterRepo(page, 'demo/missing');
+  await expect(page.getByRole('alert')).toContainText('Check the repository and access token');
+  await page.getByLabel('Access token').fill('invalid-token');
+  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await expect(page.getByRole('alert')).toContainText('Check the repository and access token');
+});
+
+test('file-list failures keep the session and can be retried', async ({ page }) => {
+  const github = await connected(page);
+  github.goOffline();
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('Could not load the file list');
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('remote-markdown-settings'))).toContain(FIXTURE_TOKEN);
+  github.goOnline();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+});
+
+test('a missing note and malformed hash show a safe recovery screen', async ({ page }) => {
+  await connected(page);
+  await page.evaluate(() => { location.hash = `#/note/${encodeURIComponent('Missing.md')}`; });
+  await expect(page.getByText('This note does not exist')).toBeVisible();
+  await page.getByRole('button', { name: 'Back to folder' }).click();
+  const pageErrors: string[] = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.evaluate(() => new Promise<void>(resolve => {
+    addEventListener('hashchange', () => resolve(), { once: true });
+    location.hash = '#/note/%E0%A4%A';
+  }));
+  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+  expect(pageErrors).toEqual([]);
+});
+
+test('switching notes never displays the previous note under the new title', async ({ page }) => {
+  const github = await connected(page);
+  await page.getByRole('link', { name: 'Folder' }).click();
+  await page.getByRole('link', { name: 'Read me' }).click();
+  await expect(page.getByText('A readable note')).toBeVisible();
+  await page.getByRole('button', { name: 'Back to folder' }).click();
+  await page.getByRole('link', { name: 'Nested' }).click();
+  github.delayNextBlob(300);
+  await page.getByRole('link', { name: 'Child' }).click();
+  await expect(page.getByText('Opening note…')).toBeVisible();
+  await expect(page.getByText('A readable note')).toHaveCount(0);
+  await expect(page.locator('.note-header').getByRole('heading', { name: 'Child' })).toBeVisible();
+  await expect(page.getByText('A readable note')).toHaveCount(0);
+});
+
+test('GitHub requests use only allowed headers and reread uncached content', async ({ page }) => {
+  const github = await connected(page);
+  await page.getByRole('link', { name: 'Folder' }).click();
+  await page.getByRole('link', { name: 'Read me' }).click();
+  await expect(page.getByRole('heading', { name: 'A readable note' })).toBeVisible();
+  const stored = await page.evaluate(async () => ({
+    local: localStorage.getItem('remote-markdown-settings'),
+    session: JSON.stringify(sessionStorage),
+    cacheNames: await caches.keys(),
+    databases: typeof indexedDB.databases === 'function' ? await indexedDB.databases() : [],
+  }));
+  expect(stored.local).toContain(FIXTURE_TOKEN);
+  expect(stored.local).not.toContain('A readable note');
+  expect(stored.local).not.toContain('Read me');
+  expect(stored.session).not.toContain('A readable note');
+  expect(stored.cacheNames).toEqual([]);
+  expect(stored.databases).toEqual([]);
+
+  let reread = false;
+  page.on('request', request => {
+    if (request.url().includes('/git/blobs/')) reread = true;
+  });
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'A readable note' })).toBeVisible();
+  expect(reread).toBeTruthy();
+  expect(github.files.size).toBeGreaterThan(0);
+});
+
+test('large folders with 3,000 notes open quickly', async ({ page }) => {
+  const notes = new Map<string, string>();
+  for (let index = 0; index < 3000; index += 1) notes.set(`Large/${String(index).padStart(4, '0')}.md`, `# Note ${index}`);
+  await connected(page, new StandInGitHub({ files: notes }));
+  const started = Date.now();
+  await page.getByRole('link', { name: 'Large' }).click();
+  await expect(page.getByRole('link', { name: '2999' })).toBeVisible({ timeout: 2500 });
+  expect(Date.now() - started).toBeLessThan(2500);
+  await expect(page.locator('.file-list li')).toHaveCount(3000);
+});
+
+test('GitHub connections are restricted to its API and scripts stay bundled', async ({ page }) => {
+  await new StandInGitHub().install(page);
   await page.goto('/');
   const policy = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
   expect(policy).toContain('connect-src https://api.github.com');
@@ -107,50 +182,4 @@ test('the page blocks connections outside GitHub and uses no remote scripts', as
     }
   });
   expect(blocked).toBeTruthy();
-});
-
-test('connection failures leave setup visible with a plain explanation', async ({ page }) => {
-  await page.route('https://api.github.com/**', route => route.fulfill({ status: 401, json: { message: 'Bad credentials' } }));
-  await page.goto('/');
-  await page.getByLabel('Notes repository').fill('demo/notes');
-  await page.getByLabel('Access token').fill('bad-token');
-  await page.getByRole('button', { name: 'Connect repository' }).click();
-  await expect(page.getByRole('alert')).toContainText('Check the repository and access token');
-  await expect(page.getByRole('heading', { name: 'Connect your notes repo' })).toBeVisible();
-});
-
-test('the token persists, note content does not, and GitHub data is never cached', async ({ page }) => {
-  const destinations: string[] = [];
-  await page.route('**/*', route => {
-    if (route.request().url().includes('github_pat_test_only')) destinations.push(route.request().url());
-    return route.continue();
-  });
-  await signIn(page);
-  await page.getByRole('link', { name: 'Folder' }).click();
-  await page.getByRole('link', { name: 'Read me' }).click();
-  expect(destinations).toEqual([]);
-  const storage = await page.evaluate(() => ({ local: JSON.stringify(localStorage), session: JSON.stringify(sessionStorage) }));
-  expect(storage.local).toContain('github_pat_test_only');
-  expect(storage.local).not.toContain('A readable note');
-  expect(storage.local).not.toContain('Read me');
-  expect(storage.session).not.toContain('A readable note');
-  await page.reload();
-  await expect(page.getByRole('heading', { name: 'A readable note' })).toBeVisible();
-});
-
-test('all GitHub API requests use no-store and no note response enters HTTP cache', async ({ page }) => {
-  const requests: Array<{ url: string; cache: string | undefined }> = [];
-  await page.route('https://api.github.com/**', async route => {
-    requests.push({ url: route.request().url(), cache: route.request().headers()['cache-control'] });
-    const url = new URL(route.request().url());
-    if (url.pathname === '/repos/demo/notes') return route.fulfill({ json: { default_branch: 'main' } });
-    if (url.pathname.endsWith('/git/trees/main')) return route.fulfill({ json: { truncated: false, tree: files } });
-    return route.fulfill({ json: { encoding: 'base64', content: Buffer.from('# Note').toString('base64') } });
-  });
-  await page.goto('/');
-  await page.getByLabel('Notes repository').fill('demo/notes');
-  await page.getByLabel('Access token').fill('token');
-  await page.getByRole('button', { name: 'Connect repository' }).click();
-  expect(requests.length).toBeGreaterThan(0);
-  expect(requests.every(request => request.cache === 'no-cache' || request.cache === 'no-store')).toBeTruthy();
 });

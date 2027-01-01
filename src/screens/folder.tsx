@@ -4,15 +4,16 @@ interface Props {
   files: NoteFile[];
   path: string;
   onOpen(path: string, isFolder: boolean): void;
-  onHome(): void;
+  onBack(path: string): void;
 }
 
-export function FolderScreen({ files, path, onOpen, onHome }: Props) {
+export function FolderScreen({ files, path, onOpen, onBack }: Props) {
   const children = childrenOf(files, path);
   const crumbs = path ? path.split('/') : [];
+  const parent = crumbs.slice(0, -1).join('/');
   return <main class="panel browse-panel">
     <header class="screen-header">
-      <button class="back-button" onClick={onHome} aria-label="Back to setup">‹</button>
+      {path && <button class="back-button" onClick={() => onBack(parent)} aria-label="Back to folder">‹</button>}
       <div><div class="eyebrow">NOTES REPOSITORY</div><h1>Folders</h1></div>
     </header>
     <nav class="breadcrumbs" aria-label="Folder path">
