@@ -102,10 +102,10 @@ export async function getFile(owner: string, repo: string, path: string, token: 
   return { text, sha: file.sha };
 }
 
-export async function putFile(owner: string, repo: string, path: string, token: string, sha: string, text: string): Promise<SavedContent> {
+export async function putFile(owner: string, repo: string, path: string, token: string, sha: string | null, text: string): Promise<SavedContent> {
   return github<SavedContent>(contentPath(owner, repo, path), token, 'PUT', {
-    message: `Update ${path.slice(path.lastIndexOf('/') + 1)}`,
+    message: `${sha === null ? 'Create' : 'Update'} ${path.slice(path.lastIndexOf('/') + 1)}`,
     content: encodeBase64(text),
-    sha,
+    ...(sha === null ? {} : { sha }),
   });
 }
