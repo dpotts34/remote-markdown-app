@@ -82,6 +82,7 @@ test('a save that reached GitHub but timed out is verified on retry without anot
   await page.clock.install({ time: new Date() });
   github.neverReplyToNextSave();
   await page.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => github.commits.length).toBe(1);
   await page.clock.runFor(61_000);
   await expect(page.getByRole('status')).toContainText('did not answer in time');
   expect(github.commits).toHaveLength(1);

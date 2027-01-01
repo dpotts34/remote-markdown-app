@@ -462,7 +462,8 @@ test('discard requires confirmation', async ({ page }) => {
   await page.getByRole('button', { name: 'Discard draft' }).click();
   await expect(page.getByRole('button', { name: 'Edit' })).toBeVisible();
   expect(confirmed).toBeTruthy();
-  await expect(page.locator('.draft-indicator')).toHaveCount(0);
+  await expect(page.getByText('This note has an unsaved draft.')).toHaveCount(0);
+  await expect(page.locator('.markdown-body')).toContainText('A readable note');
 });
 
 test('localStorage quota failure is visible and text stays on screen', async ({ page }) => {

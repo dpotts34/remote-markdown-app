@@ -71,9 +71,13 @@ async function github<T>(path: string, token: string, method = 'GET', body?: unk
   const controller = new AbortController();
   activeControllers.add(controller);
   const timeout = setTimeout(() => controller.abort(), method === 'PUT' ? 60_000 : 20_000);
+  // WebKit doesn't always reject a fetch it has been told to abort, so never wait on that alone.
+  const aborted = new Promise<never>((_, reject) => {
+    controller.signal.addEventListener('abort', () => reject(new Error('Request aborted.')), { once: true });
+  });
   let response: Response;
   try {
-    response = await fetch(`https://api.github.com${path}`, {
+    response = await Promise.race([aborted, fetch(`https://api.github.com${path}`, {
       method,
       headers: {
         Accept: 'application/vnd.github+json',
@@ -87,7 +91,7 @@ async function github<T>(path: string, token: string, method = 'GET', body?: unk
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
       signal: controller.signal,
-    });
+    })]);
   } catch {
     clearTimeout(timeout);
     activeControllers.delete(controller);
@@ -105,7 +109,7 @@ async function github<T>(path: string, token: string, method = 'GET', body?: unk
   }
   let data: unknown;
   try {
-    data = await response.json();
+    data = await Promise.race([aborted, response.json()]);
   } catch {
     if (controller.signal.aborted) throw new GitHubError(0, '', 'timeout');
   } finally {
