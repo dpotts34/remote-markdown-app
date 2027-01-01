@@ -70,6 +70,7 @@ test('save and discard controls are above the editor and the viewport height is 
   await page.emulateMedia({ colorScheme: 'light' });
   await openNote(page, github);
   await page.getByRole('button', { name: 'Edit' }).click();
+  await expect(page.getByLabel('Note text')).toBeVisible();
   const layout = await page.evaluate(() => {
     const button = document.querySelector('.edit-actions')!;
     const editor = document.querySelector('textarea')!;

@@ -80,6 +80,29 @@ export function removeDraft(repo: string, path: string): boolean {
     return false;
   }
 }
+export function listDrafts(): Array<{ repo: string; path: string }> {
+  const drafts = new Map<string, { repo: string; path: string }>();
+  for (const draft of memoryDrafts.values()) drafts.set(key(draft.repo, draft.path), { repo: draft.repo, path: draft.path });
+  try {
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const storageKey = localStorage.key(index);
+      if (!storageKey?.startsWith('remote-markdown-draft:') || storageKey.endsWith(':base')) continue;
+      const value = localStorage.getItem(storageKey);
+      if (!value) continue;
+      const draft = JSON.parse(value) as Partial<NoteDraft>;
+      if (typeof draft.repo === 'string' && typeof draft.path === 'string' && typeof draft.text === 'string') {
+        drafts.set(storageKey, { repo: draft.repo, path: draft.path });
+      }
+    }
+  } catch {
+    // In-memory drafts are still included when browser storage is unavailable.
+  }
+  return [...drafts.values()];
+}
+
+export function removeAllDrafts(): void {
+  for (const { repo, path } of listDrafts()) removeDraft(repo, path);
+}
 
 export async function hashText(text: string): Promise<string> {
   const bytes = new TextEncoder().encode(text);
