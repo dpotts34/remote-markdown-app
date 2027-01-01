@@ -121,7 +121,7 @@ export class StandInGitHub {
         if (name === 'accept') {
           for (const character of value) {
             const code = character.charCodeAt(0);
-            if (code < 0x20 || code === 0x7f || code >= 0x80 || '\"():<>?@[\\\\]{}'.includes(character)) return false;
+            if ((code < 0x20 && code !== 0x09) || code === 0x7f || code >= 0x80 || '"():<>?@[\\\\]{}'.includes(character)) return false;
           }
           return true;
         }
