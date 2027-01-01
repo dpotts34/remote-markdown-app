@@ -1,12 +1,30 @@
 import { useEffect, useState } from 'preact/hooks';
-import { readRoute, routeTo } from '../routes/router';
+import { type NoteFile } from '../files/file-list';
+import { RepositoryFileList, useRepositoryFileList } from '../files/repository-file-list';
+import { readRoute, routeTo, type Route } from '../routes/router';
 import { readSettings, type SavedSettings } from '../session/settings';
-import { FileListScreen } from './file-list';
+import { FolderScreen } from './folder';
 import { NoteScreen } from './note';
 import { SessionScreen } from './session';
 
+interface RouteProps {
+  settings: SavedSettings;
+  route: Route;
+}
+
+function RouteScreen({ settings, route }: RouteProps) {
+  const { files } = useRepositoryFileList();
+  if (route.screen === 'note') {
+    const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
+    return <NoteScreen key={route.path} settings={settings} files={files} path={route.path} onBack={() => routeTo('folder', parent)} />;
+  }
+  const path = route.screen === 'folder' ? route.path : '';
+  return <FolderScreen files={files} path={path} onOpen={(nextPath, isFolder) => routeTo(isFolder ? 'folder' : 'note', nextPath)} onBack={nextPath => routeTo('folder', nextPath)} />;
+}
+
 export function AppShell() {
   const [settings, setSettings] = useState<SavedSettings | null>(readSettings);
+  const [initialFiles, setInitialFiles] = useState<NoteFile[] | null>(null);
   const [route, setRoute] = useState(readRoute);
 
   useEffect(() => {
@@ -15,13 +33,10 @@ export function AppShell() {
     return () => removeEventListener('hashchange', update);
   }, []);
 
-  function connected(next: SavedSettings) {
+  function connected(next: SavedSettings, files: NoteFile[]) {
+    setInitialFiles(files);
     setSettings(next);
     routeTo('folder');
-  }
-
-  function openPath(path: string, isFolder: boolean) {
-    routeTo(isFolder ? 'folder' : 'note', path);
   }
 
   if (!settings) return <SessionScreen initialRepo="" initialToken="" onConnected={connected} />;
@@ -29,9 +44,5 @@ export function AppShell() {
     routeTo('folder');
     return <main class="panel loading-panel"><p>Loading your notes…</p></main>;
   }
-  if (route.screen === 'note') {
-    const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
-    return <NoteScreen key={route.path} settings={settings} path={route.path} onBack={() => routeTo('folder', parent)} />;
-  }
-  return <FileListScreen settings={settings} path={route.path} onOpen={openPath} onBack={path => routeTo('folder', path)} />;
+  return <RepositoryFileList settings={settings} initialFiles={initialFiles}><RouteScreen settings={settings} route={route} /></RepositoryFileList>;
 }

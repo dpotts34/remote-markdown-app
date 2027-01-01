@@ -1,28 +1,24 @@
 import { getTree, type TreeEntry } from '../github/api';
 
-export interface NoteFile {
-  path: string;
+export interface NoteFile extends TreeEntry {
   name: string;
-  sha: string;
-  type: 'blob' | 'tree';
 }
 
 export async function loadFileList(owner: string, repo: string, branch: string, token: string): Promise<NoteFile[]> {
   const result = await getTree(owner, repo, branch, token);
   if (result.truncated) throw new Error('GitHub could not return the complete file list.');
-  return result.tree
-    .filter((entry: TreeEntry) => !entry.path.split('/').some(part => part.startsWith('.')))
-    .filter(entry => entry.type === 'tree' || (entry.type === 'blob' && entry.path.toLowerCase().endsWith('.md')))
-    .map(entry => ({
-      ...entry,
-      name: entry.path.slice(entry.path.lastIndexOf('/') + 1).replace(/\.md$/i, ''),
-    }));
+  return result.tree.map(entry => ({
+    ...entry,
+    name: entry.path.slice(entry.path.lastIndexOf('/') + 1).replace(/\.md$/i, ''),
+  }));
 }
 
 export function childrenOf(files: NoteFile[], folder: string): NoteFile[] {
   const prefix = folder ? `${folder}/` : '';
   const children = new Map<string, NoteFile>();
   for (const file of files) {
+    if (file.path.split('/').some(part => part.startsWith('.'))) continue;
+    if (file.type !== 'tree' && (file.type !== 'blob' || !file.path.toLowerCase().endsWith('.md'))) continue;
     if (!file.path.startsWith(prefix)) continue;
     const remainder = file.path.slice(prefix.length);
     if (!remainder) continue;

@@ -66,6 +66,17 @@ test('folders keep their parent route and never expose a sign-out control', asyn
   expect(await page.evaluate(() => localStorage.getItem('remote-markdown-settings'))).toContain(FIXTURE_TOKEN);
 });
 
+test('the shared list retains hidden and non-Markdown entries', async ({ page }) => {
+  await connected(page);
+  await expect(page.getByRole('link', { name: '.hidden', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Attachments' })).toBeVisible();
+  await page.evaluate(() => { location.hash = `#/note/${encodeURIComponent('.hidden/Secret.md')}`; });
+  await expect(page.getByRole('heading', { name: 'Hidden note' })).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/folder/Attachments'; });
+  await expect(page.getByText('This folder is empty.')).toBeVisible();
+  await page.evaluate(() => { location.hash = `#/note/${encodeURIComponent('Attachments/README.txt')}`; });
+  await expect(page.getByRole('heading', { name: 'Plain text attachment' })).toBeVisible();
+});
 test('special characters in file paths open and back returns to the same folder', async ({ page }) => {
   await connected(page);
   await page.getByRole('link', { name: 'Symbols' }).click();
@@ -127,6 +138,24 @@ test('switching notes never displays the previous note under the new title', asy
   await expect(page.getByText('A readable note')).toHaveCount(0);
 });
 
+test('folder and note navigation share a single recursive file list', async ({ page }) => {
+  const github = await connected(page);
+  const treePath = `/repos/${DEFAULT_REPO}/git/trees/main`;
+  const blobPath = `/repos/${DEFAULT_REPO}/git/blobs/`;
+  const treeRequests = () => github.requests.filter(request => request.path === treePath);
+  const blobRequests = () => github.requests.filter(request => request.path.startsWith(blobPath));
+  expect(treeRequests()).toHaveLength(1);
+  await page.getByRole('link', { name: 'Folder' }).click();
+  await page.getByRole('link', { name: 'Read me' }).click();
+  await expect(page.getByRole('heading', { name: 'A readable note' })).toBeVisible();
+  expect(treeRequests()).toHaveLength(1);
+  expect(blobRequests()).toHaveLength(1);
+  await page.getByRole('button', { name: 'Back to folder' }).click();
+  await expect(page.getByRole('link', { name: 'Read me' })).toBeVisible();
+  expect(treeRequests()).toHaveLength(1);
+  expect(blobRequests()).toHaveLength(1);
+});
+
 test('GitHub requests use only allowed headers and reread uncached content', async ({ page }) => {
   const github = await connected(page);
   await page.getByRole('link', { name: 'Folder' }).click();
@@ -172,6 +201,7 @@ test('GitHub connections are restricted to its API and scripts stay bundled', as
   const policy = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
   expect(policy).toContain('connect-src https://api.github.com');
   expect(policy).toContain("script-src 'self'");
+  expect(policy).not.toContain('frame-ancestors');
   expect(await page.locator('script[src]').evaluateAll(nodes => nodes.every(node => new URL((node as HTMLScriptElement).src).origin === location.origin))).toBeTruthy();
   const blocked = await page.evaluate(async () => {
     try {

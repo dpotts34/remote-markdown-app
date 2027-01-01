@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
 import { getBlob } from '../github/api';
-import { loadFileList } from '../files/file-list';
+import type { NoteFile } from '../files/file-list';
 import { renderMarkdown } from '../markdown/render';
 import type { SavedSettings } from '../session/settings';
 
 interface Props {
   settings: SavedSettings;
+  files: NoteFile[];
   path: string;
   onBack(): void;
 }
@@ -16,7 +17,7 @@ type State =
   | { path: string; status: 'missing' }
   | { path: string; status: 'error' };
 
-export function NoteScreen({ settings, path, onBack }: Props) {
+export function NoteScreen({ settings, files, path, onBack }: Props) {
   const [state, setState] = useState<State>({ path, status: 'loading' });
   const title = path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');
 
@@ -26,7 +27,6 @@ export function NoteScreen({ settings, path, onBack }: Props) {
     const [owner, repo] = settings.repo.split('/');
     async function openNote() {
       try {
-        const files = await loadFileList(owner, repo, settings.branch, settings.token);
         const file = files.find(item => item.type === 'blob' && item.path === path);
         if (!file) {
           if (active) setState({ path, status: 'missing' });
@@ -40,7 +40,7 @@ export function NoteScreen({ settings, path, onBack }: Props) {
     }
     void openNote();
     return () => { active = false; };
-  }, [settings, path]);
+  }, [settings, files, path]);
 
   if (state.path !== path || state.status === 'loading') return <main class="panel loading-panel"><p>Opening note…</p></main>;
   if (state.status === 'missing') return <main class="panel note-panel"><p role="alert" class="error">This note does not exist.</p><button onClick={onBack}>Back to folder</button></main>;

@@ -4,8 +4,11 @@ export interface RepoInfo {
 
 export interface TreeEntry {
   path: string;
-  type: 'blob' | 'tree';
+  type: 'blob' | 'tree' | 'commit';
   sha: string;
+  size?: number;
+  mode?: string;
+  url?: string;
 }
 
 export interface RepoTree {

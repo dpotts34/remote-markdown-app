@@ -8,6 +8,7 @@ export const DEFAULT_NOTES = new Map<string, string>([
   ['Folder/Nested/Child.md', '# Child'],
   ['.hidden/Secret.md', '# Hidden note'],
   ['.hidden.md', '# Hidden file'],
+  ['Attachments/README.txt', '# Plain text attachment'],
   ['Symbols/Crème #100%?.md', '# Special characters'],
 ]);
 
@@ -16,8 +17,6 @@ const ALLOWED_CUSTOM_HEADERS = new Set([
   'if-unmodified-since', 'accept-encoding', 'x-github-otp', 'x-requested-with',
   'user-agent', 'graphql-features', 'x-github-api-version',
 ]);
-const CORS_SAFE_HEADERS = new Set(['accept', 'accept-language', 'content-language', 'origin', 'referer', 'host', 'connection', 'content-length']);
-
 function sha1(type: 'blob' | 'tree' | 'commit', body: Buffer | string): string {
   const content = Buffer.isBuffer(body) ? body : Buffer.from(body);
   return createHash('sha1').update(`${type} ${content.byteLength}\0`).update(content).digest('hex');
@@ -92,6 +91,7 @@ export class StandInGitHub {
   readonly token: string;
   readonly files: Map<string, string>;
   lastFailure = '';
+  readonly requests: Array<{ method: string; path: string; headers: Record<string, string> }> = [];
   private offline = false;
   private nextBlobDelay = 0;
 
@@ -114,50 +114,62 @@ export class StandInGitHub {
 
 
   async install(page: Page): Promise<void> {
+    await page.addInitScript(({ allowedHeaders }) => {
+      const allowed = new Set(allowedHeaders);
+      const originalFetch = window.fetch.bind(window);
+      function isCorsSafelisted(name: string, value: string): boolean {
+        if (name === 'accept') {
+          for (const character of value) {
+            const code = character.charCodeAt(0);
+            if (code < 0x20 || code === 0x7f || code >= 0x80 || '\"():<>?@[\\\\]{}'.includes(character)) return false;
+          }
+          return true;
+        }
+        if (name === 'accept-language' || name === 'content-language') {
+          return [...value].every(character => /[0-9A-Za-z *.,;=-]/.test(character));
+        }
+        if (name === 'content-type') {
+          const mime = value.split(';', 1)[0].trim().toLowerCase();
+          return ['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain'].includes(mime);
+        }
+        if (name === 'range') return /^bytes=[0-9]+-[0-9]*$/.test(value);
+        return false;
+      }
+      window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        if (new URL(request.url).origin === 'https://api.github.com') {
+          for (const [name, value] of request.headers) {
+            const key = name.toLowerCase();
+            if (!isCorsSafelisted(key, value) && !allowed.has(key)) throw new TypeError('Load failed');
+          }
+        }
+        return originalFetch(request);
+      }) as typeof window.fetch;
+    }, { allowedHeaders: [...ALLOWED_CUSTOM_HEADERS] });
     await page.route('https://api.github.com/**', route => this.handle(route));
   }
 
   private async handle(route: Route): Promise<void> {
+    const request = route.request();
+    const requestUrl = new URL(request.url());
+    this.requests.push({ method: request.method(), path: requestUrl.pathname, headers: request.headers() });
     if (this.offline) {
       await route.abort('failed');
       return;
     }
 
-    const headers = route.request().headers();
+    const headers = request.headers();
     const fulfill = (options: Parameters<Route['fulfill']>[0] = {}) => route.fulfill({
       ...options,
       headers: { ...(options?.headers as Record<string, string> | undefined), 'Access-Control-Allow-Origin': '*' },
     });
-    if (route.request().method() === 'OPTIONS') {
-      const requested = headers['access-control-request-headers'] ?? '';
-      const denied = requested.split(',').map(name => name.trim().toLowerCase()).find(name => name && !CORS_SAFE_HEADERS.has(name) && !ALLOWED_CUSTOM_HEADERS.has(name));
-      if (denied) {
-        this.lastFailure = `CORS preflight rejects ${denied}.`;
-        await fulfill({ status: 400, json: { message: this.lastFailure } });
-      } else {
-        await fulfill({ status: 204, headers: { 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Allow-Headers': [...ALLOWED_CUSTOM_HEADERS].join(', ') }, body: '' });
-      }
-      return;
-    }
-    // WebKit adds no-cache cache-control/pragma from fetch cache: no-store; these are not author headers or preflighted.
-    const submittedNames = Object.keys(headers).map(name => name.toLowerCase()).filter(name => !['cache-control', 'pragma'].includes(name));
-    const unexpected = submittedNames.find(name => {
-      if (CORS_SAFE_HEADERS.has(name) || name.startsWith('sec-')) return false;
-      if (name === 'content-type') return false;
-      return !ALLOWED_CUSTOM_HEADERS.has(name);
-    });
-    if (unexpected) {
-      this.lastFailure = `CORS preflight rejects ${unexpected}.`;
-      await fulfill({ status: 400, json: { message: this.lastFailure } });
-      return;
-    }
     if (headers.authorization !== `Bearer ${this.token}`) {
       this.lastFailure = 'Bad credentials';
       await fulfill({ status: 401, json: { message: this.lastFailure } });
       return;
     }
 
-    const url = new URL(route.request().url());
+    const url = requestUrl;
     const prefix = `/repos/${this.repo}`;
     if (!url.pathname.startsWith(`${prefix}/`) && url.pathname !== prefix) {
       this.lastFailure = 'Not Found';
