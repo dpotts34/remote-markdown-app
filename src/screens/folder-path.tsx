@@ -1,4 +1,5 @@
-import { hrefForFolder } from '../routes/router';
+import { folderOf } from '../files/paths';
+import { hrefForFolder, routeTo } from '../routes/router';
 
 export function FolderPath({ path, label, onOpen }: { path: string; label: string; onOpen(path: string): void }) {
   const crumbs = path ? path.split('/') : [];
@@ -9,4 +10,9 @@ export function FolderPath({ path, label, onOpen }: { path: string; label: strin
       return <span key={target}><span aria-hidden="true"> / </span><a href={hrefForFolder(target)} onClick={event => { event.preventDefault(); onOpen(target); }}>{crumb}</a></span>;
     })}
   </nav>;
+}
+
+/** Shows where an open file is. Each part opens that folder. */
+export function FileLocation({ path }: { path: string }) {
+  return <FolderPath path={folderOf(path)} label="Location" onOpen={target => routeTo('folder', target)} />;
 }

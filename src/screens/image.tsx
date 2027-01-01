@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { imageMediaType } from '../files/file-kind';
 import { getAttachment } from '../github/api';
 import type { RepoEntry } from '../files/file-list';
+import { FileLocation } from './folder-path';
 import type { SavedSettings } from '../session/settings';
 
 export function ImageScreen({ settings, files, path, onBack }: { settings: SavedSettings; files: RepoEntry[]; path: string; onBack(): void }) {
@@ -20,5 +21,5 @@ export function ImageScreen({ settings, files, path, onBack }: { settings: Saved
     }).catch(() => { if (active) setFailed(true); });
     return () => { active = false; if (created) URL.revokeObjectURL(created); };
   }, [settings, files, path]);
-  return <main class="panel note-panel image-viewer"><header class="screen-header"><button class="back-button" onClick={onBack} aria-label="Back">‹</button><h1>{title}</h1></header>{failed ? <p role="alert" class="error">Could not open image: {title}</p> : url ? <img src={url} alt={title} /> : <p>Opening image…</p>}</main>;
+  return <main class="panel note-panel image-viewer"><header class="screen-header"><button class="back-button" onClick={onBack} aria-label="Back">‹</button><h1>{title}</h1></header><FileLocation path={path} />{failed ? <p role="alert" class="error">Could not open image: {title}</p> : url ? <img src={url} alt={title} /> : <p>Opening image…</p>}</main>;
 }

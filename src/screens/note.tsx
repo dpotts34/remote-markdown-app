@@ -20,6 +20,7 @@ import { NotTextError } from '../files/text-content';
 import { failureMessage } from '../session/failures';
 import type { SavedSettings } from '../session/settings';
 import { DiscardDraftDialog } from './confirm-dialog';
+import { FileLocation } from './folder-path';
 import { RefreshControls, RefreshMessages } from './refresh-controls';
 
 interface Props {
@@ -378,6 +379,7 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
           <RefreshControls />
         </div>
         <h1>{title}</h1>
+        <FileLocation path={path} />
       </header>
       <RefreshMessages />
       <p role="alert" class="error">{state.status === 'missing'
@@ -395,6 +397,7 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
         {!editing && !draft?.conflict && <button onClick={() => { setEditing(true); setMessage(''); }} disabled={saving}>Edit</button>}
       </div>
       <h1>{title}</h1>
+      {!editing && <FileLocation path={path} />}
     </header>
     <RefreshMessages />
     {draft && !isDraftStored(settings.repo, path) && <p role="alert" class="error">Could not keep this draft on your phone. Free storage space or check browser storage settings.</p>}

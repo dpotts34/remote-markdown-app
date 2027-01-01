@@ -65,6 +65,17 @@ export function routeTo(screen: 'folder' | 'note' | 'pdf' | 'image' | 'search', 
   if (screen === 'folder') replaceHistoryState({ [VISIBLE_ROWS_KEY]: INITIAL_VISIBLE_ROWS });
 }
 
+const SEARCH_EVERYWHERE_KEY = 'remoteMarkdownSearchEverywhere';
+
+/** Whether this search looks outside the folder it was started in. Each new search starts inside it. */
+export function readSearchEverywhere(): boolean {
+  return (history.state as Record<string, unknown> | null)?.[SEARCH_EVERYWHERE_KEY] === true;
+}
+
+export function saveSearchEverywhere(everywhere: boolean): void {
+  replaceHistoryState({ [SEARCH_EVERYWHERE_KEY]: everywhere, [VISIBLE_ROWS_KEY]: INITIAL_VISIBLE_ROWS });
+}
+
 export function hrefForFolder(path: string): string {
   return `#/folder/${encodeURIComponent(path)}`;
 }

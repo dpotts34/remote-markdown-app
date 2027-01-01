@@ -4,7 +4,7 @@ import { useLayoutEffect, useState } from 'preact/hooks';
 import { isHidden, type RepoEntry } from '../files/file-list';
 import type { SavedSettings } from '../session/settings';
 import { FolderScreen } from './folder';
-import { hrefForFile, routeTo } from '../routes/router';
+import { hrefForFile, readSearchEverywhere, routeTo, saveSearchEverywhere } from '../routes/router';
 import { INITIAL_VISIBLE_ROWS, readVisibleRows, saveVisibleRows } from '../routes/list-depth';
 import { finishScrollRestore, restoreScrollPosition } from '../routes/scroll';
 
@@ -28,11 +28,14 @@ export function SearchScreen({ files, query, folder, settings, onSettings, onQue
     restoreScrollPosition();
     finishScrollRestore();
   }, [query, folder]);
+  const [, redraw] = useState(0);
+  const everywhere = !folder || readSearchEverywhere();
+  const folderName = folder.slice(folder.lastIndexOf('/') + 1);
   const term = query.trim().toLocaleLowerCase();
   const draftFiles: RepoEntry[] = [...draftPaths]
     .filter(path => !files.some(file => file.path === path))
     .map(path => ({ path, name: titleOf(path), type: 'blob', sha: '' }));
-  const matches = term
+  const allMatches = term
     ? [...files, ...draftFiles].filter(file => file.type === 'blob' && isNote(file.path) && (showHidden || draftPaths.has(file.path) || !isHidden(file.path)) && file.name.toLocaleLowerCase().includes(term))
       .sort((left, right) => {
         const leftName = left.name.toLocaleLowerCase();
@@ -41,11 +44,23 @@ export function SearchScreen({ files, query, folder, settings, onSettings, onQue
         return rank(leftName) - rank(rightName) || left.name.localeCompare(right.name);
       })
     : [];
+  const folderMatches = folder ? allMatches.filter(file => file.path.startsWith(`${folder}/`)) : allMatches;
+  const matches = everywhere ? allMatches : folderMatches;
+
+  function searchEverywhere(value: boolean) {
+    saveSearchEverywhere(value);
+    setVisibleCount(INITIAL_VISIBLE_ROWS);
+    redraw(count => count + 1);
+  }
 
   return <main class="panel browse-panel">
     {query.trim() && <header class="screen-header"><div><div class="eyebrow">NOTES REPO</div><h1>Search notes</h1></div></header>}
-    <label class="search-label">Find a note<input type="search" aria-label="Find a note" value={query} onInput={event => onQueryChange((event.currentTarget as HTMLInputElement).value)} /></label>
+    <label class="search-label">{everywhere ? 'Find a note' : `Find a note in ${folderName}`}<input type="search" value={query} onInput={event => onQueryChange((event.currentTarget as HTMLInputElement).value)} /></label>
     <label class="hidden-toggle"><input type="checkbox" checked={showHidden} onChange={event => onSettings({ ...settings, showHidden: (event.currentTarget as HTMLInputElement).checked })} /> Show hidden files and folders</label>
+    {term && folder && <div class="search-scope" role="group" aria-label="Where to search">
+      <button type="button" aria-pressed={!everywhere} onClick={() => searchEverywhere(false)}>{folderName} ({folderMatches.length})</button>
+      <button type="button" aria-pressed={everywhere} onClick={() => searchEverywhere(true)}>Everywhere ({allMatches.length})</button>
+    </div>}
     {query.trim() ? matches.length
       ? <>
         <ul class="file-list search-results">{matches.slice(0, visibleCount).map(file => {
@@ -59,7 +74,7 @@ export function SearchScreen({ files, query, folder, settings, onSettings, onQue
           return next;
         })}>Show more results</button>}
       </>
-      : <><p class="empty-state">No matching notes.</p><button class="secondary-button" onClick={() => onCreate(folder)}>New note</button></>
+      : <><p class="empty-state">{everywhere ? 'No matching notes.' : `No matching notes in ${folderName}.`}</p><button class="secondary-button" onClick={() => onCreate(folder)}>New note</button></>
       : <FolderScreen files={files} path={folder} settings={settings} onSettings={onSettings} onOpen={onOpen} onBack={path => routeTo('folder', path)} onCreate={onCreate} draftPaths={draftPaths} />}
   </main>;
 }

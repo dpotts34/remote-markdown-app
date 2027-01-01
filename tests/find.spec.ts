@@ -257,3 +257,55 @@ test('without edit dates the notes are sorted by name, and a refresh tries again
   await expect(page.locator('.file-list li')).toHaveText([/Beta/, /Alpha/]);
   await expect(page.getByText(/could not get the edit dates/i)).toHaveCount(0);
 });
+
+test('a search stays in its folder until it is widened, and remembers that when coming back', async ({ page }) => {
+  await connected(page, new StandInGitHub({ files: new Map([
+    ['Area/Plan one.md', 'a'], ['Area/Sub/Plan two.md', 'b'], ['Area two/Plan three.md', 'c'], ['Other/Plan four.md', 'd'], ['Other/Solo.md', 'e'],
+  ]) }));
+  const results = page.locator('.search-results strong');
+  const search = page.getByRole('searchbox');
+  await search.fill('plan');
+  await expect(results).toHaveCount(4);
+  await expect(page.getByRole('group', { name: 'Where to search' })).toHaveCount(0);
+  await search.fill('');
+
+  await page.getByRole('link', { name: 'Area', exact: true }).click();
+  await expect(page.getByLabel('Find a note in Area')).toBeVisible();
+  await search.fill('plan');
+  await expect(results).toHaveText(['Plan one', 'Plan two']);
+  await page.getByRole('button', { name: 'Everywhere (4)' }).click();
+  await expect(results).toHaveCount(4);
+  await page.getByRole('link', { name: /Plan four/ }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(results).toHaveCount(4);
+  await page.getByRole('button', { name: 'Area (2)' }).click();
+  await expect(results).toHaveCount(2);
+
+  await search.fill('solo');
+  await expect(page.getByText('No matching notes in Area.')).toBeVisible();
+  await page.getByRole('button', { name: 'Everywhere (1)' }).click();
+  await expect(results).toHaveText(['Solo']);
+  await search.fill('');
+  await search.fill('plan');
+  await expect(results).toHaveCount(2);
+});
+
+test('a note reached through a link shows where it is, and its path opens the folders', async ({ page }) => {
+  await connected(page, new StandInGitHub({ files: new Map([
+    ['Area/Start.md', '[[Target]]'], ['Other/Deep/Target.md', 'found it'], ['Top.md', 'top'],
+  ]) }));
+  await page.getByRole('link', { name: 'Area', exact: true }).click();
+  await page.getByRole('link', { name: 'Start' }).click();
+  const location = page.getByRole('navigation', { name: 'Location' });
+  await expect(location).toHaveText('Notes repo / Area');
+  await page.getByRole('link', { name: 'Target' }).click();
+  await expect(location).toHaveText('Notes repo / Other / Deep');
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await expect(location).toHaveCount(0);
+  await page.getByRole('button', { name: 'Preview' }).click();
+  await location.getByRole('link', { name: 'Other' }).click();
+  await expect(page.getByRole('navigation', { name: 'Folder path' })).toHaveText('Notes repo / Other');
+  await expect(page.getByRole('link', { name: 'Deep' })).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('.markdown-body')).toContainText('found it');
+});
