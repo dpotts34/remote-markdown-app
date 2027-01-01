@@ -108,6 +108,7 @@ export class StandInGitHub {
   private nextBlobDelay = 0;
   private nextSaveDelay = 0;
   private nextFileReadDelay = 0;
+  private failNextFileReadValue = false;
   private loseSaveReply = false;
   private writesDenied = false;
   private rejectNextSaveValue = false;
@@ -142,6 +143,10 @@ export class StandInGitHub {
 
   delayNextFileRead(milliseconds: number): void {
     this.nextFileReadDelay = milliseconds;
+  }
+
+  failNextFileRead(): void {
+    this.failNextFileReadValue = true;
   }
 
   loseNextSaveReply(): void {
@@ -243,6 +248,11 @@ export class StandInGitHub {
       const path = decodeURIComponent(url.pathname.slice(contentsPrefix.length));
       const content = this.files.get(path);
       if (request.method() === 'GET') {
+        if (this.failNextFileReadValue) {
+          this.failNextFileReadValue = false;
+          await route.abort('failed');
+          return;
+        }
         if (content === undefined) {
           this.lastFailure = 'Not Found';
           await fulfill({ status: 404, json: { message: this.lastFailure } });
