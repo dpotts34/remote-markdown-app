@@ -80,3 +80,13 @@ test('a truncated GitHub tree remains browsable with an incomplete-list warning'
   await expect(page.getByRole('link', { name: 'Visible' })).toBeVisible();
   await expect(page.getByRole('alert')).toContainText(/incomplete|could not return the complete file list/i);
 });
+
+test('search stays responsive across 3,000 notes', async ({ page }) => {
+  const files = new Map<string, string>();
+  for (let index = 0; index < 3000; index += 1) files.set(`Folder/Entry ${index}.md`, `# Entry ${index}`);
+  await connected(page, new StandInGitHub({ files }));
+  const started = Date.now();
+  await page.getByRole('searchbox', { name: 'Find a note' }).fill('Entry 2999');
+  await expect(page.getByRole('link', { name: /Entry 2999.*Folder/ })).toBeVisible({ timeout: 2500 });
+  expect(Date.now() - started).toBeLessThan(2500);
+});
