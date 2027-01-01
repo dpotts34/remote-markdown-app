@@ -7,9 +7,10 @@ import { failureMessage } from '../session/failures';
 import type { UpdateFileSha } from '../edit/save';
 import type { SavedSettings } from '../session/settings';
 
-
 interface SharedFileList {
   files: NoteFile[];
+  /** False while the list hasn't loaded, when `files` says nothing about what exists. */
+  loaded: boolean;
   truncated: boolean;
   refreshVersion: number;
   refreshing: boolean;
@@ -18,6 +19,8 @@ interface SharedFileList {
   pullPrompt: string;
   refresh(): void;
   recordSave: UpdateFileSha;
+  /** Resolves to the list as it is on GitHub now. */
+  currentFiles(): Promise<NoteFile[]>;
 }
 
 const FileListContext = createContext<SharedFileList | null>(null);
@@ -25,10 +28,11 @@ const FileListContext = createContext<SharedFileList | null>(null);
 interface Props {
   settings: SavedSettings;
   initialFiles: { files: NoteFile[]; truncated: boolean; commitSha: string; etag: string | null } | null;
+  retrySignal: number;
   children: ComponentChildren;
 }
 
-export function RepositoryFileList({ settings, initialFiles, children }: Props) {
+export function RepositoryFileList({ settings, initialFiles, retrySignal, children }: Props) {
   const [files, setFiles] = useState<NoteFile[] | null>(initialFiles?.files ?? null);
   const [truncated, setTruncated] = useState(initialFiles?.truncated ?? false);
   const [attempt, setAttempt] = useState(0);
@@ -88,6 +92,16 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
   };
 
   const pullPrompt = usePullRefresh(refresh, files !== null);
+
+  async function currentFiles(): Promise<NoteFile[]> {
+    const { repo, branch, token } = currentSettingsRef.current;
+    const shown = known.current;
+    if (files && shown && (await checkForChanges(repo, branch, token, shown))?.commitSha === shown.commitSha) return files;
+    const [owner, name] = repo.split('/');
+    return (await loadFileList(owner, name, branch, token)).files;
+  }
+
+  useEffect(() => { if (failed) reload(); }, [retrySignal]);
 
   useEffect(() => {
     if (initialFiles && attempt === 0) return;
@@ -158,7 +172,7 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
   }, [settings.repo, settings.branch, settings.token, files !== null]);
 
   const value: SharedFileList = {
-    files: files ?? [], truncated, refreshVersion, refreshing, changed, refreshError, pullPrompt, refresh, recordSave,
+    files: files ?? [], loaded: files !== null, truncated, refreshVersion, refreshing, changed, refreshError, pullPrompt, refresh, recordSave, currentFiles,
   };
   if (failed) {
     return <>

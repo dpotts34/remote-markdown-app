@@ -1,3 +1,4 @@
+import { titleOf } from '../files/paths';
 import { useLayoutEffect, useState } from 'preact/hooks';
 import { isHidden, type NoteFile } from '../files/file-list';
 import { FolderScreen } from './folder';
@@ -16,14 +17,9 @@ interface Props {
   onOpen(path: string, isFolder: boolean): void;
   onCreate(path: string): void;
   draftPaths: Set<string>;
-  refreshing: boolean;
-  changed: boolean;
-  refreshError: string;
-  pullPrompt: string;
-  refresh(): void;
 }
 
-export function SearchScreen({ files, query, folder, showHidden, onHiddenChange, onQueryChange, onOpen, onCreate, draftPaths, refreshing, changed, refreshError, pullPrompt, refresh }: Props) {
+export function SearchScreen({ files, query, folder, showHidden, onHiddenChange, onQueryChange, onOpen, onCreate, draftPaths }: Props) {
   const [visibleCount, setVisibleCount] = useState(readVisibleRows);
   useLayoutEffect(() => {
     setVisibleCount(readVisibleRows());
@@ -33,7 +29,7 @@ export function SearchScreen({ files, query, folder, showHidden, onHiddenChange,
   const term = query.trim().toLocaleLowerCase();
   const draftFiles: NoteFile[] = [...draftPaths]
     .filter(path => !files.some(file => file.path === path))
-    .map(path => ({ path, name: path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, ''), type: 'blob', sha: '' }));
+    .map(path => ({ path, name: titleOf(path), type: 'blob', sha: '' }));
   const matches = term
     ? [...files, ...draftFiles].filter(file => file.type === 'blob' && file.path.toLowerCase().endsWith('.md') && (showHidden || draftPaths.has(file.path) || !isHidden(file.path)) && file.name.toLocaleLowerCase().includes(term))
       .sort((left, right) => {
@@ -62,6 +58,6 @@ export function SearchScreen({ files, query, folder, showHidden, onHiddenChange,
         })}>Show more results</button>}
       </>
       : <><p class="empty-state">No matching notes.</p><button class="secondary-button" onClick={() => onCreate(folder)}>New note</button></>
-      : <FolderScreen files={files} path={folder} showHidden={showHidden} onOpen={onOpen} onBack={path => routeTo('folder', path)} onCreate={onCreate} draftPaths={draftPaths} refreshing={refreshing} changed={changed} refreshError={refreshError} pullPrompt={pullPrompt} refresh={refresh} />}
+      : <FolderScreen files={files} path={folder} showHidden={showHidden} onOpen={onOpen} onBack={path => routeTo('folder', path)} onCreate={onCreate} draftPaths={draftPaths} />}
   </main>;
 }

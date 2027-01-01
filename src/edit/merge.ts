@@ -202,7 +202,7 @@ export function combineLines(baseText: string, yoursText: string, theirsText: st
     }
   }
   for (let i = 0; i < result.length - 1; i++) {
-    if (!result[i].ending) result[i] = { ...result[i], ending: '\n' };
+    if (!result[i].ending) result[i] = { ...result[i], ending: theirLines[0].ending || '\n' };
   }
   return { text: textOf(result), conflicts };
 }

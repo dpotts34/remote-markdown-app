@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { type LoadedFileList } from '../files/file-list';
+import { isAttachment, type LoadedFileList } from '../files/file-list';
+import { folderOf, titleOf } from '../files/paths';
 import { listDrafts, readDraft, removeAllDrafts } from '../edit/drafts';
 import { RepositoryFileList, useRepositoryFileList } from '../files/repository-file-list';
 import { readRoute, routeTo, routeToCreate, routeToSavedNote, type Route } from '../routes/router';
 import { goBack, observeScrollPositions } from '../routes/scroll';
-import { readSettings, saveSettings, type SavedSettings } from '../session/settings';
+import { clearSettings, readSettings, saveSettings, type SavedSettings } from '../session/settings';
 import { abortPendingRequests, getRepository } from '../github/api';
 import { waitForRunningSave } from '../edit/save';
 import { NoteScreen } from './note';
@@ -23,52 +24,57 @@ interface RouteProps {
 }
 
 function RouteScreen({ settings, route, onSettings, onQueryChange, retrySignal }: RouteProps) {
-  const { files, truncated, refreshVersion, refreshing, changed, refreshError, pullPrompt, refresh, recordSave } = useRepositoryFileList();
+  const { files, loaded, truncated, refreshVersion, recordSave, currentFiles } = useRepositoryFileList();
   const repoDrafts = listDrafts().filter(draft => draft.repo === settings.repo);
   const draftPaths = new Set(repoDrafts.map(draft => draft.path));
-  const newDraftPaths = new Set(repoDrafts.filter(draft => {
-    const saved = readDraft(draft.repo, draft.path);
-    return saved?.baseSha === null && saved.sha === '';
-  }).map(draft => draft.path));
-  const createForPath = (path: string) => {
-    const clean = path.replace(/\\/g, '/');
-    const folder = clean.includes('/') ? clean.slice(0, clean.lastIndexOf('/')) : '';
-    const title = clean.slice(clean.lastIndexOf('/') + 1).replace(/\.md$/i, '');
-    if (route.screen === 'note' && !draftPaths.has(route.path)) {
-      history.replaceState(history.state, '', `#/create/${encodeURIComponent(folder)}?title=${encodeURIComponent(title)}`);
-      dispatchEvent(new HashChangeEvent('hashchange'));
-    } else routeToCreate(folder, title);
+  const isNewDraft = (path: string) => {
+    const draft = draftPaths.has(path) ? readDraft(settings.repo, path) : null;
+    return draft?.baseSha === null && draft.sha === '';
   };
-  const draftAsCreate = route.screen === 'note' && newDraftPaths.has(route.path);
-  const createFolder = route.screen === 'create'
-    ? route.folder
-    : draftAsCreate && route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
-  const createTitle = route.screen === 'create'
-    ? route.title
-    : draftAsCreate ? route.path.slice(route.path.lastIndexOf('/') + 1).replace(/\.md$/i, '') : undefined;
+
+  function backToFolder(path: string) {
+    goBack(() => routeTo('folder', folderOf(path)));
+  }
+
+  function createScreen(folder: string, title?: string) {
+    return <CreateNoteScreen key={`${folder}/${title ?? ''}`} settings={settings} files={files} currentFiles={currentFiles} folder={folder} title={title} onBack={() => goBack(() => routeTo('folder', folder))} onSaved={(path, sha, commit) => {
+      recordSave(path, sha, commit);
+      routeToSavedNote(path);
+    }} />;
+  }
+
+  function screen() {
+    if (route.screen === 'create') return createScreen(route.folder, route.title);
+    if (route.screen === 'note' && isNewDraft(route.path)) return createScreen(folderOf(route.path), titleOf(route.path));
+    // Without the list, only drafts can be shown truthfully.
+    if (!loaded && !(route.screen === 'note' ? draftPaths.has(route.path) : draftPaths.size)) return null;
+    if (route.screen === 'image') return <ImageScreen settings={settings} files={files} path={route.path} onBack={() => backToFolder(route.path)} />;
+    if (route.screen === 'pdf') return <PdfScreen settings={settings} files={files} path={route.path} page={route.page} onBack={() => backToFolder(route.path)} />;
+    if (route.screen === 'note') {
+      return <NoteScreen key={route.path} settings={settings} files={files} path={route.path} refreshVersion={refreshVersion} heading={route.heading} retrySignal={retrySignal} onSaved={recordSave}
+        onBack={() => backToFolder(route.path)}
+        onOpen={path => routeTo('note', path)}
+        onCreate={path => {
+          history.replaceState(history.state, '', `#/create/${encodeURIComponent(folderOf(path))}?title=${encodeURIComponent(titleOf(path))}`);
+          dispatchEvent(new HashChangeEvent('hashchange'));
+        }} />;
+    }
+    return <SearchScreen files={files} draftPaths={draftPaths} showHidden={settings.showHidden}
+      query={route.screen === 'search' ? route.query : ''}
+      folder={route.screen === 'search' ? route.folder : route.screen === 'folder' ? route.path : ''}
+      onHiddenChange={showHidden => onSettings({ ...settings, showHidden })}
+      onQueryChange={onQueryChange}
+      onCreate={folder => routeToCreate(folder)}
+      onOpen={(path, isFolder) => {
+        if (isFolder) routeTo('folder', path);
+        else if (/\.pdf$/i.test(path)) routeTo('pdf', path);
+        else routeTo(isAttachment(path) ? 'image' : 'note', path);
+      }} />;
+  }
+
   return <>
     {truncated && <p role="alert" class="error incomplete-warning">GitHub returned an incomplete file list. Some notes or folders may be missing.</p>}
-    {route.screen === 'create' || draftAsCreate
-      ? <CreateNoteScreen key={`${createFolder}/${createTitle ?? ''}`} settings={settings} files={files} folder={createFolder} title={createTitle} onBack={() => goBack(() => routeTo('folder', createFolder))} onSaved={(path, sha, commit) => {
-          recordSave(path, sha, commit);
-          routeToSavedNote(path);
-        }} />
-      : route.screen === 'image'
-      ? <ImageScreen settings={settings} files={files} path={route.path} onBack={() => {
-          const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
-          goBack(() => routeTo('folder', parent));
-        }} />
-      : route.screen === 'note'
-      ? <NoteScreen key={route.path} settings={settings} files={files} path={route.path} refreshVersion={refreshVersion} heading={route.heading} retrySignal={retrySignal} refreshing={refreshing} changed={changed} refreshError={refreshError} pullPrompt={pullPrompt} refresh={refresh} onCreate={createForPath} onOpen={nextPath => routeTo('note', nextPath)} onSaved={recordSave} onBack={() => {
-          const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
-          goBack(() => routeTo('folder', parent));
-        }} />
-      : route.screen === 'pdf'
-        ? <PdfScreen settings={settings} files={files} path={route.path} page={route.page} onBack={() => {
-            const parent = route.path.includes('/') ? route.path.slice(0, route.path.lastIndexOf('/')) : '';
-            goBack(() => routeTo('folder', parent));
-          }} />
-        : <SearchScreen files={files} query={route.screen === 'search' ? route.query : ''} folder={route.screen === 'search' ? route.folder : route.screen === 'folder' ? route.path : ''} showHidden={settings.showHidden} onHiddenChange={showHidden => onSettings({ ...settings, showHidden })} onQueryChange={onQueryChange} onCreate={folder => routeToCreate(folder)} draftPaths={draftPaths} onOpen={(nextPath, isFolder) => newDraftPaths.has(nextPath) ? createForPath(nextPath) : routeTo(isFolder ? 'folder' : nextPath.toLowerCase().endsWith('.pdf') ? 'pdf' : /\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|heic)$/i.test(nextPath) ? 'image' : 'note', nextPath)} refreshing={refreshing} changed={changed} refreshError={refreshError} pullPrompt={pullPrompt} refresh={refresh} />}
+    {screen()}
   </>;
 }
 
@@ -132,10 +138,24 @@ export function AppShell() {
     return () => removeEventListener('hashchange', update);
   }, []);
 
+  useEffect(() => {
+    const signedOutElsewhere = () => {
+      if (!settings || readSettings()) return;
+      abortPendingRequests();
+      setSettings(null);
+      setInitialFiles(null);
+      setNeedsToken(false);
+      setSignOutDrafts(null);
+    };
+    addEventListener('storage', signedOutElsewhere);
+    return () => removeEventListener('storage', signedOutElsewhere);
+  }, [settings]);
+
   function connected(next: SavedSettings, files: LoadedFileList | null) {
     if (files) setInitialFiles(files);
     setSettings(next);
-    if (!needsToken) routeTo('folder');
+    if (needsToken) setRetrySignal(value => value + 1);
+    else routeTo('folder');
     setNeedsToken(false);
   }
 
@@ -157,7 +177,7 @@ export function AppShell() {
     } else {
       abortPendingRequests();
     }
-    localStorage.removeItem('remote-markdown-settings');
+    clearSettings();
     setSignOutDrafts(null);
     setSettings(null);
     setInitialFiles(null);
@@ -165,13 +185,12 @@ export function AppShell() {
     setSigningOut(false);
   }
 
-
   if (!settings) return <SessionScreen initialRepo="" initialToken="" onConnected={connected} />;
   if (route.screen === 'setup') {
     routeTo('folder');
     return <main class="panel loading-panel"><p>Loading your notes…</p></main>;
   }
-  return <RepositoryFileList settings={settings} initialFiles={initialFiles}><>
+  return <RepositoryFileList settings={settings} initialFiles={initialFiles} retrySignal={retrySignal}><>
     {offline && <p role="status" class="offline-message">You’re offline. Reconnect to continue.</p>}
     <RouteScreen settings={settings} route={route} retrySignal={retrySignal} onSettings={next => {
     saveSettings(next);

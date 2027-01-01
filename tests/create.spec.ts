@@ -39,7 +39,7 @@ test('invalid and case-insensitive duplicate note titles explain the restriction
   await page.getByRole('link', { name: 'Folder', exact: true }).click();
   await page.getByRole('button', { name: 'New note' }).click();
   const title = page.getByLabel('Title');
-  for (const invalid of ['bad?', 'bad#title', 'bad^title', 'bad[title', 'bad/title', 'bad\\title', 'bad:title', 'bad*title', 'bad"title', 'bad<title', 'bad>title', 'bad|title', 'bad\u0001title', '.hidden', 'trailing.', ' leading', 'NUL', 'COM9', 'LPT1', 'nested', 'a'.repeat(253)]) {
+  for (const invalid of ['bad?', 'bad#title', 'bad^title', 'bad[title', 'bad/title', 'bad\\title', 'bad:title', 'bad*title', 'bad"title', 'bad<title', 'bad>title', 'bad|title', 'bad\u0001title', '.hidden', 'trailing.', ' leading', 'NUL', 'COM9', 'LPT1', 'a'.repeat(253)]) {
     await title.fill(invalid);
     await expect(page.getByRole('button', { name: 'Create note' })).toBeDisabled();
     await expect(page.getByRole('alert')).toBeVisible();

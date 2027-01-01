@@ -1,6 +1,8 @@
 import { useLayoutEffect, useState } from 'preact/hooks';
+import { titleOf } from '../files/paths';
 import { childrenOf, isHidden, type NoteFile } from '../files/file-list';
 import { INITIAL_VISIBLE_ROWS, readVisibleRows, saveVisibleRows } from '../routes/list-depth';
+import { RefreshControls, RefreshMessages } from './refresh-controls';
 
 interface Props {
   files: NoteFile[];
@@ -10,18 +12,13 @@ interface Props {
   onBack(path: string): void;
   onCreate(path: string): void;
   draftPaths: Set<string>;
-  refreshing: boolean;
-  changed: boolean;
-  refreshError: string;
-  pullPrompt: string;
-  refresh(): void;
 }
 
-export function FolderScreen({ files, path, showHidden, onOpen, onBack, onCreate, draftPaths, refreshing, changed, refreshError, pullPrompt, refresh }: Props) {
+export function FolderScreen({ files, path, showHidden, onOpen, onBack, onCreate, draftPaths }: Props) {
   const [visibleCount, setVisibleCount] = useState(readVisibleRows);
   useLayoutEffect(() => setVisibleCount(readVisibleRows()), [path, showHidden, files]);
   const drafts = [...draftPaths].filter(draftPath => !files.some(file => file.path === draftPath)).map(draftPath => ({
-    path: draftPath, name: draftPath.slice(draftPath.lastIndexOf('/') + 1).replace(/\.md$/i, ''), type: 'blob' as const, sha: '',
+    path: draftPath, name: titleOf(draftPath), type: 'blob' as const, sha: '',
   }));
   const visibleFiles = showHidden ? files : files.filter(file => !isHidden(file.path));
   const children = childrenOf([...visibleFiles, ...drafts], path, true);
@@ -31,13 +28,9 @@ export function FolderScreen({ files, path, showHidden, onOpen, onBack, onCreate
     <header class="screen-header">
       {path && <button class="back-button" onClick={() => onBack(parent)} aria-label="Back to folder">‹</button>}
       <div><div class="eyebrow">NOTES REPOSITORY</div><h1>Folders</h1></div>
-      <div class="refresh-controls">
-        {changed && <button type="button" class="change-notice" onClick={refresh}>Changes available</button>}
-        <button type="button" class="refresh-button" onClick={refresh} disabled={refreshing}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
-      </div>
+      <RefreshControls />
     </header>
-    {pullPrompt && <p role="status" class="pull-prompt">{pullPrompt}</p>}
-    {refreshError && <p role="status" class="refresh-error">{refreshError}</p>}
+    <RefreshMessages />
     <nav class="breadcrumbs" aria-label="Folder path">
       <a href="#/folder/" onClick={(event) => { event.preventDefault(); onOpen('', true); }}>All notes</a>
       {crumbs.map((crumb, index) => {

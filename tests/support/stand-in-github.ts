@@ -114,6 +114,8 @@ export class StandInGitHub {
   private failNextFileReadValue = false;
   private loseSaveReply = false;
   private writesDenied = false;
+  private clashingSaves = 0;
+  private readonly omitted = new Set<string>();
   private rejectNextSaveValue = false;
   private readonly commitParents = new Map<string, string[]>();
   private tokenExpired = false;
@@ -138,6 +140,11 @@ export class StandInGitHub {
   }
   headCommitSha(): string {
     return treeFor(this.files).commitSha;
+  }
+
+  /** Leaves a file out of the list, as GitHub does when a repository is too large. */
+  omitFromList(path: string): void {
+    this.omitted.add(path);
   }
 
   changeFromElsewhere(path: string, content: string): void {
@@ -193,6 +200,11 @@ export class StandInGitHub {
 
   allowWrites(): void {
     this.writesDenied = false;
+  }
+
+  /** Answers 409 as if another file was committed at the same moment. */
+  clashNextSaves(count: number): void {
+    this.clashingSaves = count;
   }
 
   rejectNextSave(): void {
@@ -297,7 +309,7 @@ export class StandInGitHub {
       const delay = this.nextTreeDelay;
       this.nextTreeDelay = 0;
       if (delay > 0) await new Promise<void>(resolve => setTimeout(resolve, delay));
-      await fulfill({ json: { sha: tree.root.sha, truncated: this.truncated, tree: tree.entries } });
+      await fulfill({ json: { sha: tree.root.sha, truncated: this.truncated, tree: tree.entries.filter(entry => !this.omitted.has(String(entry.path))) } });
       return;
     }
     const branchRefPrefix = `${prefix}/git/ref/heads/`;
@@ -346,6 +358,12 @@ export class StandInGitHub {
         return;
       }
       if (request.method() === 'PUT') {
+        if (this.clashingSaves > 0) {
+          this.clashingSaves -= 1;
+          this.lastFailure = 'is at a different commit';
+          await fulfill({ status: 409, json: { message: this.lastFailure } });
+          return;
+        }
         if (this.rejectNextSaveValue) {
           this.rejectNextSaveValue = false;
           this.lastFailure = 'Validation Failed';

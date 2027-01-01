@@ -1,5 +1,7 @@
-import { useState } from 'preact/hooks';
-import type { NoteFile } from '../files/file-list';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import type { UpdateFileSha } from '../edit/save';
+import { isHidden, type NoteFile } from '../files/file-list';
+import { titleOf } from '../files/paths';
 import { createDraft, saveNewDraft, titleProblem, type CreateSaveResult } from '../edit/create-note';
 import { readDraft, removeDraft, writeDraft } from '../edit/drafts';
 import { failureMessage } from '../session/failures';
@@ -11,22 +13,16 @@ interface Props {
   folder: string;
   title?: string;
   onBack(): void;
-  onSaved(path: string, sha: string, commit?: { sha: string; parentSha: string }): void;
+  onSaved: UpdateFileSha;
+  currentFiles(): Promise<NoteFile[]>;
 }
 
-function existingTitle(files: NoteFile[], folder: string, title: string): boolean {
-  const expected = title.normalize('NFC').toLowerCase();
-  const prefix = folder ? `${folder}/` : '';
-  return files.some(file => {
-    if ((file.type !== 'blob' && file.type !== 'tree') || !file.path.startsWith(prefix)) return false;
-    const rest = file.path.slice(prefix.length);
-    if (rest.includes('/')) return false;
-    const name = file.type === 'tree' ? rest : rest.replace(/\.md$/i, '');
-    return name.normalize('NFC').toLowerCase() === expected;
-  });
+function nameTaken(files: NoteFile[], path: string): boolean {
+  const expected = path.normalize('NFC').toLowerCase();
+  return files.some(file => file.path.normalize('NFC').toLowerCase() === expected);
 }
 
-export function CreateNoteScreen({ settings, files, folder: initialFolder, title: initialTitle, onBack, onSaved }: Props) {
+export function CreateNoteScreen({ settings, files, currentFiles, folder: initialFolder, title: initialTitle, onBack, onSaved }: Props) {
   const [folder, setFolder] = useState(initialFolder);
   const [title, setTitle] = useState(initialTitle ?? '');
   const savedDraft = initialTitle ? readDraft(settings.repo, `${initialFolder ? `${initialFolder}/` : ''}${initialTitle}.md`) : null;
@@ -38,12 +34,19 @@ export function CreateNoteScreen({ settings, files, folder: initialFolder, title
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [storageError, setStorageError] = useState(false);
-  const [conflicted, setConflicted] = useState(Boolean(existingDraft && initialTitle && existingTitle(files, initialFolder, initialTitle)));
-  const allFolders = [...new Set(['', initialFolder, ...files.filter(file => file.type === 'tree').map(file => file.path)])];
+  const [taken, setTaken] = useState(existingDraft !== null && nameTaken(files, existingDraft.path));
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const focusEditor = useRef(false);
+  useLayoutEffect(() => {
+    if (focusEditor.current) editor.current?.focus();
+    focusEditor.current = false;
+  }, [draftPath]);
+  const allFolders = [...new Set(['', initialFolder, ...files.filter(file => file.type === 'tree' && (settings.showHidden || !isHidden(file.path))).map(file => file.path)])];
   const folders = [initialFolder, ...allFolders.filter(value => value !== initialFolder).sort((a, b) => a.localeCompare(b))];
   const problem = titleProblem(title);
   const targetPath = `${folder ? `${folder}/` : ''}${title}.md`;
-  const duplicate = !problem && (existingTitle(files, folder, title) || Boolean(renameFrom && readDraft(settings.repo, targetPath)));
+  const duplicateDraft = !problem && readDraft(settings.repo, targetPath) !== null;
+  const duplicate = !problem && nameTaken(files, targetPath);
 
   function startEditing() {
     const draft = createDraft(settings.repo, targetPath);
@@ -55,9 +58,10 @@ export function CreateNoteScreen({ settings, files, folder: initialFolder, title
       removeDraft(settings.repo, renameFrom);
       setRenameFrom('');
     }
+    focusEditor.current = true;
     setDraftPath(targetPath);
     setText(starting.text);
-    setConflicted(false);
+    setTaken(false);
     setMessage('');
   }
 
@@ -72,11 +76,14 @@ export function CreateNoteScreen({ settings, files, folder: initialFolder, title
     const draft = readDraft(settings.repo, draftPath);
     if (!draft || saving) return;
     setSaving(true);
-    setConflicted(false);
+    setTaken(false);
     setMessage('Saving…');
     let result: CreateSaveResult;
     try {
-      result = await saveNewDraft(draft, settings.token, onSaved);
+      // After a lost reply, a file with this name can be this very note.
+      result = draft.lastSentHash === undefined && nameTaken(await currentFiles(), draftPath)
+        ? { type: 'name-taken' }
+        : await saveNewDraft(draft, settings.token, onSaved);
     } catch (error) {
       setMessage(failureMessage(error, 'save'));
       setSaving(false);
@@ -85,8 +92,8 @@ export function CreateNoteScreen({ settings, files, folder: initialFolder, title
     if (result.type === 'saved') {
       const latest = readDraft(settings.repo, draftPath);
       setMessage(latest ? 'Saved. Newer edits are still a draft.' : 'Saved.');
-    } else if (result.type === 'conflict') {
-      setConflicted(true);
+    } else if (result.type === 'name-taken') {
+      setTaken(true);
       setMessage('That path was created elsewhere. Your draft is safe; choose another name.');
     } else setMessage(failureMessage(result.error, 'save'));
     setSaving(false);
@@ -101,12 +108,12 @@ export function CreateNoteScreen({ settings, files, folder: initialFolder, title
     <p class="draft-indicator">New note draft</p>
     <label class="editor-label" for="note-text">Note text</label>
     <div class="edit-actions"><button onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button><button class="secondary-button" onClick={() => setConfirmDiscard(true)} disabled={saving}>Discard</button></div>
-    <textarea id="note-text" aria-label="Note text" value={text} onInput={event => persist((event.currentTarget as HTMLTextAreaElement).value)} />
+    <textarea ref={editor} id="note-text" aria-label="Note text" value={text} onInput={event => persist(event.currentTarget.value)} />
     {storageError && <p role="alert" class="error">Could not keep this draft on your phone. Free storage space or check browser storage settings.</p>}
     {message && <p role="status">{message}</p>}
-    {conflicted && <><p role="alert" class="error">This name is now taken. Your draft is safe; choose another name.</p><button class="secondary-button" onClick={() => {
+    {taken && <><p role="alert" class="error">This name is now taken. Your draft is safe; choose another name.</p><button class="secondary-button" onClick={() => {
       setRenameFrom(draftPath);
-      setTitle(draftPath.slice(draftPath.lastIndexOf('/') + 1).replace(/\.md$/i, ''));
+      setTitle(titleOf(draftPath));
       setDraftPath('');
     }}>Choose another name</button></>}
     {confirmDiscard && <div role="dialog" aria-modal="true" aria-labelledby="discard-heading" class="confirm-dialog">
@@ -127,8 +134,9 @@ export function CreateNoteScreen({ settings, files, folder: initialFolder, title
     {!title && <p class="small-note">Enter a title before creating a note.</p>}
     {problem && title && <p role="alert" class="error">{problem}</p>}
     {renameFrom && <p role="alert" class="error">This name is now taken. Choose another name.</p>}
+    {duplicateDraft && !renameFrom && <p role="alert" class="error">There is already a draft with this name in this folder.</p>}
     {duplicate && !renameFrom && <p role="alert" class="error">A file with this name is already in this folder, even with different capital letters or Unicode spelling.</p>}
-    <button onClick={startEditing} disabled={Boolean(problem || duplicate)}>Create note</button>
+    <button onClick={startEditing} disabled={Boolean(problem || duplicate || duplicateDraft)}>Create note</button>
     {renameFrom && <button class="secondary-button" onClick={() => setDraftPath(renameFrom)}>Keep current name</button>}
   </main>;
 }

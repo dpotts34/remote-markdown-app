@@ -1,9 +1,9 @@
 import { useState } from 'preact/hooks';
-import type { NoteDraft } from './drafts';
+import type { DraftConflict, NoteDraft } from './drafts';
 import { combineLines } from './merge';
 
 interface Props {
-  draft: NoteDraft;
+  draft: NoteDraft & { conflict: DraftConflict };
   onDraft(draft: NoteDraft): void;
   onSave(): void;
   onDiscard(): void;
@@ -11,38 +11,38 @@ interface Props {
 }
 
 export function ConflictScreen({ draft, onDraft, onSave, onDiscard, saving }: Props) {
-  const conflict = draft.conflict;
-  const currentText = conflict?.currentText ?? '';
+  const { conflict } = draft;
+  const { choices, draftText, currentText } = conflict;
   const unknownBase = draft.baseSha === null || draft.baseSha !== draft.sha;
-  const merge = combineLines(draft.baseText, conflict?.draftText ?? draft.text, currentText);
-  const parts = unknownBase ? [{ start: 0, end: 1, yours: conflict?.draftText ?? draft.text, theirs: currentText, yoursContext: conflict?.draftText ?? draft.text, theirsContext: currentText }] : merge.conflicts;
-  const choices = conflict?.choices ?? parts.map(() => null);
+  const merge = combineLines(draft.baseText, draftText, currentText);
+  const parts = unknownBase
+    ? [{ start: 0, end: 1, yours: draftText, theirs: currentText, yoursContext: draftText, theirsContext: currentText }]
+    : merge.conflicts;
   const [editing, setEditing] = useState(choices.includes('edit'));
-  const decided = editing || choices.length === 0 || choices.every(choice => choice !== null);
-
+  const decided = editing || choices.every(choice => choice !== null);
 
   function choose(index: number, choice: 'yours' | 'theirs' | 'both') {
     if (editing && !window.confirm('Replace your whole-result edits with this choice?')) return;
     setEditing(false);
-    const next = choices.map((current, choiceIndex) => choiceIndex !== index && current === 'edit' ? null : current);
-    next[index] = choice;
-    const selected = combineLines(draft.baseText, conflict?.draftText ?? draft.text, currentText);
-    const selectedParts = unknownBase ? [{ start: 0, end: 1, yours: conflict?.draftText ?? draft.text, theirs: currentText }] : selected.conflicts;
-    const lineParts = selected.text.match(/[^\r\n]*?(?:\r\n|\r|\n|$)/g)?.filter(Boolean) ?? [];
-    let text = selected.text;
-    for (let i = selectedParts.length - 1; i >= 0; i--) {
-      const part = selectedParts[i];
-      const value = next[i] === 'theirs' ? part.theirs : next[i] === 'both' ? part.yours + (part.yours && part.theirs && !/[\r\n]$/.test(part.yours) ? '\n' : '') + part.theirs : part.yours;
-      if (unknownBase) text = value;
-      else lineParts.splice(part.start, part.end - part.start, value);
+    const next = choices.map((current, at) => at === index ? choice : current === 'edit' ? null : current);
+    const newline = currentText.includes('\r\n') ? '\r\n' : '\n';
+    const resolved = parts.map((part, at) => {
+      if (next[at] === 'theirs') return part.theirs;
+      if (next[at] !== 'both') return part.yours;
+      return part.yours + (part.yours && part.theirs && !/[\r\n]$/.test(part.yours) ? newline : '') + part.theirs;
+    });
+    let text = resolved[0];
+    if (!unknownBase) {
+      const lines = merge.text.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) ?? [];
+      for (let at = parts.length - 1; at >= 0; at--) lines.splice(parts[at].start, parts[at].end - parts[at].start, resolved[at]);
+      text = lines.join('');
     }
-    if (!unknownBase) text = lineParts.join('');
-    onDraft({ ...draft, text, conflict: { ...conflict!, draftText: conflict?.draftText ?? draft.text, choices: next } });
+    onDraft({ ...draft, text, conflict: { ...conflict, choices: next } });
   }
 
   function updateText(text: string) {
     setEditing(true);
-    onDraft({ ...draft, text, conflict: { ...conflict!, draftText: conflict?.draftText ?? draft.text, choices: choices.map(() => 'edit') } });
+    onDraft({ ...draft, text, conflict: { ...conflict, choices: choices.map(() => 'edit') } });
   }
 
   return <section class="conflict-panel" aria-label="Resolve note changes">
@@ -61,7 +61,7 @@ export function ConflictScreen({ draft, onDraft, onSave, onDiscard, saving }: Pr
       </div>
     </section>)}
     <label class="editor-label" for="resolved-note">Edit the whole result</label>
-    <textarea id="resolved-note" aria-label="Combined note text" value={draft.text} onInput={event => updateText((event.currentTarget as HTMLTextAreaElement).value)} />
+    <textarea id="resolved-note" aria-label="Combined note text" value={draft.text.replace(/\r\n?/g, '\n')} onInput={event => updateText(event.currentTarget.value)} />
     <div class="edit-actions">
       <button onClick={onSave} disabled={saving || !decided}>{saving ? 'Saving…' : 'Save resolved note'}</button>
       <button class="secondary-button" onClick={onDiscard} disabled={saving}>Discard draft</button>

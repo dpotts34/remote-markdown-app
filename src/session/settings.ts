@@ -23,6 +23,10 @@ export function saveSettings(settings: SavedSettings): void {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 }
 
+export function clearSettings(): void {
+  localStorage.removeItem(SETTINGS_KEY);
+}
+
 export function parseRepo(value: string): [string, string] | null {
   const parts = value.trim().replace(/^https:\/\/github\.com\//i, '').replace(/\.git$/i, '').split('/');
   return parts.length === 2 && parts.every(part => part.trim() && !part.includes('?') && !part.includes('#'))
