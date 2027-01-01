@@ -41,6 +41,16 @@ test('Mermaid diagrams render and hostile SVG content is removed', async ({ page
   expect(await page.evaluate(() => (window as Window & { pwned?: boolean }).pwned)).toBeUndefined();
 });
 
+test('failed math and diagram code downloads leave the note readable', async ({ page }) => {
+  await page.route('**/assets/temml-*.js', route => route.abort());
+  await page.route('**/assets/lazy-*.js', route => route.abort());
+  const source = '# Still readable\n\nBefore.\n\n$x^2$\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nAfter.';
+  await openNote(page, new StandInGitHub({ files: new Map([['BrokenLoader.md', source]]) }), 'BrokenLoader.md');
+  await expect(page.getByRole('heading', { name: 'Still readable' })).toBeVisible();
+  await expect(page.locator('.markdown-body')).toContainText('$x^2$');
+  await expect(page.locator('.markdown-body')).toContainText('A --> B');
+  await expect(page.locator('.markdown-body')).toContainText('After.');
+});
 test('invalid math and diagrams keep their source and do not hide other note content', async ({ page }) => {
   const source = '# Still readable\n\nBefore.\n\n$\\notACommand{bad}$\n\n```mermaid\nnot a diagram\n```\n\nAfter.';
   await openNote(page, new StandInGitHub({ files: new Map([['Broken.md', source]]) }), 'Broken.md');

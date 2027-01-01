@@ -21,10 +21,12 @@ export interface MarkdownEnricher {
 }
 
 function createMarkdown(enrichers: MarkdownEnricher[] = []): MarkdownIt {
-  const markdown = new MarkdownIt({ html: false, linkify: true, breaks: false }).use(taskLists, { enabled: false });
+  const markdown = new MarkdownIt({ html: false, linkify: true, breaks: true }).use(taskLists, { enabled: false });
+  markdown.linkify.set({ fuzzyLink: false });
   markdown.use(embedPlaceholders).use(wikilinks).use(noteLinks).use(callouts).use(highlights).use(tags).use(comments).use(headingAnchors).use(taskSourceLines);
 
   markdown.validateLink = value => {
+    if (value.startsWith('#')) return true;
     const pathname = value.split(/[?#]/, 1)[0];
     if (!value.startsWith('/') && !value.includes(':') && /\.(?:md|png|jpe?g|gif|webp|bmp|ico|svg|avif|heic|pdf)$/i.test(pathname)) return true;
     try {
@@ -98,7 +100,6 @@ export async function renderMarkdownAsync(
   const environment = { files, currentPath, sourceLineOffset: document.lineOffset };
   const tokens = markdown.parse(document.source, environment);
   if (files && currentPath) {
-
     prepareImages(tokens, files, currentPath);
     for (const token of tokens) if (token.children) prepareImages(token.children, files, currentPath);
   }
@@ -107,9 +108,13 @@ export async function renderMarkdownAsync(
   }
   return sanitizeMarkdown((includeProperties ? document.properties : '') + markdown.renderer.render(tokens, markdown.options, environment));
 }
+
 function prepareImages(tokens: Token[], files: NoteFile[], currentPath: string): void {
   const attachments = new Map(files.filter(file => file.type === 'blob').map(file => [file.path, file]));
+  let insideLink = false;
   for (const token of tokens) {
+    if (token.type === 'link_open') insideLink = true;
+    if (token.type === 'link_close') insideLink = false;
     if (token.type !== 'image') continue;
     token.attrs ??= [];
     const source = token.attrGet('src') ?? '';
@@ -120,9 +125,15 @@ function prepareImages(tokens: Token[], files: NoteFile[], currentPath: string):
       token.attrSet('width', size[1]);
       if (size[2]) token.attrSet('height', size[2]);
     }
-    if (/^https:\/\//i.test(source)) {
-      token.attrSet('referrerpolicy', 'no-referrer');
-      token.attrSet('loading', 'lazy');
+    const website = /^https?:\/\/([^/?#]+)/i.exec(source);
+    if (website) {
+      // Loading it would tell that website when the note was opened.
+      const description = escapeHtml((size ? alt.slice(0, size.index) : alt) || website[1]);
+      token.type = 'html_inline';
+      token.tag = '';
+      token.nesting = 0;
+      token.content = insideLink ? description : `<a href="${escapeHtml(source)}" target="_blank" rel="noopener noreferrer">${description}</a>`;
+      token.attrs = null;
       continue;
     }
     const resolved = resolveAttachmentLink(source, files, currentPath);

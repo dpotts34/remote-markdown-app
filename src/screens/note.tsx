@@ -203,7 +203,7 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
       urls: attachmentUrls.current,
       noteCache: noteCache.current,
     });
-  }, [state, editing, path, settings.repo, settings.token, files, rendered, displayText]);
+  }, [state, editing, path, settings.repo, settings.token, files, rendered, displayText, retrySignal]);
 
   useEffect(() => {
     if (state.status !== 'ready' || editing || (rendered?.source === displayText && rendered.files === files)) return;
@@ -213,7 +213,8 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
     const content = markdown
       ? renderMarkdownAsync(displayText, files, path, [mathEnricher, diagramEnricher])
       : Promise.resolve(renderPlainText(displayText));
-    void content.then(html => {
+    const ready = content.catch(() => markdown ? renderMarkdownAsync(displayText, files, path) : renderPlainText(displayText));
+    void ready.then(html => {
       if (active && version === renderVersion.current) setRendered({ source: displayText, content: html, files, version });
     });
     return () => {
@@ -268,7 +269,7 @@ export function NoteScreen({ settings, files, path, refreshVersion, heading, onB
     if (scrollRestoreKey.current === key) return;
     scrollRestoreKey.current = key;
     if (!restoreScrollPosition() && heading) {
-      const id = heading.startsWith('^') ? heading.slice(1) : headingId(heading);
+      const id = heading.startsWith('^') ? `b-${heading.slice(1)}` : `h-${headingId(heading)}`;
       article.current?.querySelector<HTMLElement>(`#${CSS.escape(id)}`)?.scrollIntoView({ block: 'start' });
     }
     finishScrollRestore();

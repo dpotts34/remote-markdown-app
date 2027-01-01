@@ -20,7 +20,10 @@ export function noteLinks(md: MarkdownIt): void {
       for (const token of tokens) {
         if (token.type === 'link_open') {
           const href = token.attrGet('href');
-          if (href && !href.startsWith('/') && !href.startsWith('#') && !href.includes(':')) {
+          if (href?.startsWith('#') && !href.startsWith('#/') && context.currentPath) {
+            token.attrSet('href', noteRoute(context.currentPath, decodeFragment(href.slice(1))));
+            token.attrSet('class', `${token.attrGet('class') ?? ''} internal-link`.trim());
+          } else if (href && !href.startsWith('/') && !href.startsWith('#') && !href.includes(':')) {
             const fragmentIndex = href.indexOf('#');
             const path = fragmentIndex < 0 ? href : href.slice(0, fragmentIndex);
             const fragment = fragmentIndex < 0 ? undefined : decodeFragment(href.slice(fragmentIndex + 1));

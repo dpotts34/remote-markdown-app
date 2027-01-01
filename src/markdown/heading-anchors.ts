@@ -12,16 +12,22 @@ export function headingAnchors(md: MarkdownIt): void {
       const block = /\s+\^(\w[\w-]*)\s*$/.exec(inline.content);
       if (block) {
         inline.content = inline.content.slice(0, block.index);
-        inline.children = [];
-        md.inline.parse(inline.content, md, state.env, inline.children);
-        token.attrSet('id', block[1]);
+        const children = inline.children ?? [];
+        for (let child = children.length - 1; child >= 0; child -= 1) {
+          const text = children[child]!;
+          if (text.type === 'text' && text.content.endsWith(block[0])) {
+            text.content = text.content.slice(0, -block[0].length);
+            break;
+          }
+        }
+        token.attrSet('id', `b-${block[1]}`);
       }
       if (token.type !== 'heading_open' || token.attrGet('id')) continue;
       const text = inline.children?.filter(child => child.type === 'text' || child.type === 'code_inline').map(child => child.content).join('') ?? '';
       const base = headingId(text);
       const count = counts.get(base) ?? 0;
       counts.set(base, count + 1);
-      token.attrSet('id', count ? `${base}-${count}` : base);
+      token.attrSet('id', `h-${count ? `${base}-${count}` : base}`);
     }
   });
 }

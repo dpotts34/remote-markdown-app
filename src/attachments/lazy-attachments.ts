@@ -24,11 +24,13 @@ const sectionParser = new MarkdownIt({ html: false });
 export function observeAttachments(root: HTMLElement, options: Options): () => void {
   const filesByPath = new Map(options.files.filter(item => item.type === 'blob').map(file => [file.path, file]));
   let active = true;
+  const loading = new WeakSet<Element>();
   const observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
       if (!entry.isIntersecting) continue;
       const element = entry.target;
-      observer.unobserve(element);
+      if (loading.has(element)) continue;
+      loading.add(element);
       if (element instanceof HTMLImageElement) void loadImage(element);
       else if (element instanceof HTMLElement && element.classList.contains('embedded-note-placeholder')) {
         const chain = JSON.parse(element.dataset.embedChain ?? JSON.stringify([options.currentPath])) as string[];
@@ -66,9 +68,16 @@ export function observeAttachments(root: HTMLElement, options: Options): () => v
           if (shift) window.scrollBy(0, shift);
         }
       }, { once: true });
+      observer.unobserve(image);
       image.src = url;
+      loading.delete(image);
     } catch {
-      if (active) image.replaceWith(document.createTextNode(`Could not load attachment: ${file.name}`));
+      options.cache.delete(file.sha);
+      if (active) {
+        image.alt = `Could not load attachment: ${file.name}`;
+        image.removeAttribute('src');
+        loading.delete(image);
+      }
     }
   }
 
@@ -98,6 +107,8 @@ export function observeAttachments(root: HTMLElement, options: Options): () => v
       const section = selectSection(markdown, embed.dataset.embedHeading ?? '');
       const html = await renderMarkdownAsync(section, options.files, file.path, [mathEnricher, diagramEnricher], false);
       if (!active) return;
+      observer.unobserve(embed);
+      loading.delete(embed);
       embed.replaceChildren(link);
       const body = document.createElement('div');
       body.className = 'embedded-note-body';
@@ -111,7 +122,11 @@ export function observeAttachments(root: HTMLElement, options: Options): () => v
       });
       observeWithin(body);
     } catch {
-      if (active) embed.textContent = `Could not load embedded note: ${title}`;
+      options.noteCache.delete(file.sha);
+      if (active) {
+        embed.textContent = `Could not load embedded note: ${title}`;
+        loading.delete(embed);
+      }
     }
   }
 

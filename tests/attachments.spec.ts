@@ -31,12 +31,49 @@ test('private note images render with Obsidian and Markdown size syntax', async 
   await expect(images.nth(1)).toHaveCSS('width', '120px');
 });
 
+test('external images are links and opening a note never requests their host', async ({ page }) => {
+  const external = 'https://tracker.example/picture.png?reader=demo';
+  const requested: string[] = [];
+  const github = new StandInGitHub({ files: new Map([['Remote.md', `![Description](${external})\n\n![[Embedded]]`], ['Embedded.md', `![Embedded image](${external})`]]) });
+  await page.route('https://tracker.example/**', route => { requested.push(route.request().url()); return route.abort(); });
+  await openNote(page, github, 'Remote.md');
+  await expect(page.locator('.markdown-body img')).toHaveCount(0);
+  await expect(page.locator('.markdown-body a[href^="https://tracker.example/"]')).toHaveCount(2);
+  await expect(page.locator('.markdown-body a[href^="https://tracker.example/"]').first()).toContainText('Description');
+  expect(requested).toHaveLength(0);
+});
+
+test('a failed embedded note download can be retried after scrolling away and back', async ({ page }) => {
+  const longText = Array.from({ length: 30 }, (_, index) => `Before ${index}`).join('\n\n');
+  const github = new StandInGitHub({ files: new Map([
+    ['Retry.md', `${longText}\n\n![[Embedded]]`],
+    ['Embedded.md', '# Embedded note'],
+  ]) });
+  await github.install(page);
+  await page.goto('/');
+  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
+  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
+  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/note/Retry.md'; });
+  await expect(page.locator('.markdown-body')).toBeVisible();
+  github.failNextBlobRead();
+  const embed = page.locator('.embedded-note-placeholder');
+  await embed.scrollIntoViewIfNeeded();
+  await expect(page.getByText('Could not load embedded note: Embedded')).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(embed).not.toBeInViewport();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(page.getByRole('heading', { name: 'Embedded note' })).toBeVisible();
+});
+
 test('missing and unsupported image embeds show a filename placeholder', async ({ page }) => {
   const github = new StandInGitHub({ files: new Map<string, string | Uint8Array>([['Missing.md', '![[missing.png]]\n\n![[sound.mp3]]'], ['sound.mp3', Uint8Array.from([1, 2, 3])]]) });
   await openNote(page, github, 'Missing.md');
   await expect(page.getByText('Missing attachment: missing.png')).toBeVisible();
   await expect(page.getByText('Unsupported attachment: sound.mp3')).toBeVisible();
 });
+
 test('folders list supported images and PDFs', async ({ page }) => {
   const pdf = makePdf();
   const github = new StandInGitHub({ files: new Map<string, string | Uint8Array>([
@@ -151,6 +188,18 @@ test('PDF canvases scale for zoom and release distant pages', async ({ page }) =
   await expect.poll(() => canvases.last().evaluate(item => item.clientWidth)).toBeGreaterThan(initial);
 });
 
+test('PDF pages remain visible under the app security policy', async ({ page }) => {
+  const github = new StandInGitHub({ files: new Map<string, string | Uint8Array>([['guide.pdf', makePdf()]]) });
+  await github.install(page);
+  await page.goto('/');
+  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
+  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
+  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/pdf/guide.pdf'; });
+  await expect(page.locator('.pdf-page canvas')).toBeVisible();
+});
+
 test('ticking a task keeps an already loaded image URL without another fetch', async ({ page }) => {
   const image = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#3a6"/></svg>';
   const github = new StandInGitHub({ files: new Map<string, string | Uint8Array>([
@@ -189,3 +238,24 @@ function makePdf(pageCount = 1): string {
   pdf += `xref\n0 ${offsets.length}\n0000000000 65535 f \n${offsets.slice(1).map(offset => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
   return pdf;
 }
+
+test('a linked web picture keeps its link, and plain http pictures are links too', async ({ page }) => {
+  const github = new StandInGitHub({ files: new Map([['Remote.md', '[![Badge](https://img.example/b.svg)](https://project.example/)\n\n![](http://old.example/p.png)']]) });
+  await openNote(page, github, 'Remote.md');
+  await expect(page.locator('.markdown-body img')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Badge' })).toHaveAttribute('href', 'https://project.example/');
+  await expect(page.getByRole('link', { name: 'old.example' })).toHaveAttribute('href', 'http://old.example/p.png');
+});
+
+test('a picture still loading appears after a box is ticked', async ({ page }) => {
+  const picture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const github = new StandInGitHub({ files: new Map<string, string | Buffer>([['Tasks.md', '- [ ] box\n\n![[dot.png]]'], ['dot.png', picture]]) });
+  await page.route('https://api.github.com/**/git/blobs/**', async route => {
+    await new Promise(resolve => setTimeout(resolve, 600));
+    await route.fallback();
+  });
+  await openNote(page, github, 'Tasks.md');
+  await page.getByRole('checkbox').click();
+  await expect(page.locator('.tick-save-bar')).toBeVisible();
+  await expect.poll(() => page.locator('.markdown-body img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1);
+});

@@ -43,7 +43,7 @@ test('wikilinks resolve the closest case-insensitive note, including headings an
   await expect(page.getByRole('link', { name: 'parent link' })).toHaveAttribute('href', '#/note/Shared%2FNote.md#Part');
   await expect(page.getByRole('link', { name: 'table alias' })).toHaveAttribute('href', '#/note/Journal%2FTarget.md');
   await page.getByRole('link', { name: 'Nested heading' }).click();
-  await expect(page.locator('.markdown-body #child-bold')).toBeInViewport();
+  await expect(page.locator('.markdown-body #h-child-bold')).toBeInViewport();
   await page.goBack();
   await expect(page.locator('.note-header').getByRole('heading', { name: 'Index' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Nested heading' })).toHaveAttribute('href', '#/note/Shared%2FTarget.md#Parent%23Child%20bold');
@@ -130,6 +130,88 @@ test('browser Back restores the previous note scroll position', async ({ page })
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(position);
 });
 
+test('heading links support browser-reserved names and duplicate headings', async ({ page }) => {
+  const github = new StandInGitHub({ files: new Map([['Journal/Headings.md', '# Links\n\n## Links\n\n## Links\n\n[Plans](#links) · [self](#links) · [[#Links|wikijump]]']]) });
+  await github.install(page);
+  await page.goto('/');
+  await page.getByLabel('Notes repository').fill('demo/notes');
+  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
+  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+  await page.evaluate(() => { location.hash = `#/note/${encodeURIComponent('Journal/Headings.md')}`; });
+  const headings = page.locator('.markdown-body h1, .markdown-body h2');
+  await expect(headings).toHaveCount(3);
+  const ids = await headings.evaluateAll(nodes => nodes.map(node => node.id));
+  expect(new Set(ids).size).toBe(3);
+  expect(ids.every(id => id.startsWith('h-'))).toBeTruthy();
+  await page.getByRole('link', { name: 'Plans' }).click();
+  await expect(headings.first()).toBeInViewport();
+  await page.getByRole('link', { name: 'self' }).click();
+  await expect(headings.first()).toBeInViewport();
+  await page.getByRole('link', { name: 'wikijump' }).click();
+  await expect(headings.first()).toBeInViewport();
+  await page.goBack();
+  await expect(page.locator('.note-header').getByRole('heading', { name: 'Headings' })).toBeVisible();
+});
+test('light and dark phone screenshots show every note format', async ({ page }) => {
+  const note = [
+    '---', 'title: Formats', 'tags:', '  - sample', '---', '',
+    '# Formats on a phone', '',
+    'One line', 'continues on the next line.', '',
+    '> [!note] Callout', '> A standout note quote.', '',
+    '> Quoted line.', '',
+    '| Format | Example |', '| --- | --- |', '| Code | `inline` |', '',
+    '- [ ] Open task ^task-one', '- [x] Finished task', '',
+    '```ts', 'const sample = "safe";', '```', '',
+    'Inline math $x^2 + y^2$ and block math:', '', '$$', '\\int_0^1 x^2 \\, dx', '$$', '',
+    '```mermaid', 'flowchart LR', '  A[Read] --> B[Understand]', '```', '',
+    '![A made-up image](https://images.example.invalid/sample.png)', '',
+    '[A sample PDF](sample.pdf)', '',
+    '[A web link](https://example.org)',
+  ].join('\n');
+  const github = new StandInGitHub({ files: new Map<string, string | Uint8Array>([['Formats.md', note], ['sample.pdf', new Uint8Array([1, 2, 3])]]) });
+  await github.install(page);
+  await page.goto('/');
+  await page.getByLabel('Notes repository').fill('demo/notes');
+  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
+  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/note/Formats.md'; });
+  await expect(page.locator('.markdown-body')).toContainText('A sample PDF');
+  await expect(page.locator('.markdown-body svg')).toBeVisible();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.screenshot({ path: 'test-results/reading-light.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: 'test-results/reading-dark.png', fullPage: true });
+});
+test('task checkboxes survive block-id removal', async ({ page }) => {
+  const github = new StandInGitHub({ files: new Map([['Tasks.md', '- [ ] with id ^abc1']]) });
+  await github.install(page);
+  await page.goto('/');
+  await page.getByLabel('Notes repository').fill('demo/notes');
+  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
+  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/note/Tasks.md'; });
+  await expect(page.locator('.markdown-body input[type="checkbox"]')).toHaveCount(1);
+  await expect(page.locator('.markdown-body')).not.toContainText('^abc1');
+  await expect(page.locator('.markdown-body')).toContainText('with id');
+});
+test('line breaks stay visible and plain filenames are not guessed into web links', async ({ page }) => {
+  const github = new StandInGitHub({ files: new Map([['Reading.md', '# Read\n\nLine one\nLine two\n\nREADME.md and example.com, but https://example.org is a link.']]) });
+  await github.install(page);
+  await page.goto('/');
+  await page.getByLabel('Notes repository').fill('demo/notes');
+  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
+  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/note/Reading.md'; });
+  await expect(page.locator('.markdown-body')).toBeVisible();
+  await expect(page.locator('.markdown-body br')).toHaveCount(1);
+  await expect(page.getByRole('link', { name: 'README.md' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'example.com' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'https://example.org' })).toHaveAttribute('href', 'https://example.org');
+});
 test('a callout without a title keeps its first line as content', async ({ page }) => {
   const github = new StandInGitHub({ files: new Map([['Journal/Untitled.md', '> [!note]\n> First line.\n> Second line.']]) });
   await github.install(page);
@@ -151,10 +233,10 @@ test('same-note block links scroll without fetching the note again', async ({ pa
   await expect(page.locator('.markdown-body')).toBeVisible();
   const before = blobCount();
   await page.getByRole('link', { name: 'same heading' }).click();
-  await expect(page.locator('#local-heading')).toBeInViewport();
+  await expect(page.locator('#h-local-heading')).toBeInViewport();
   await expect.poll(blobCount).toBe(before);
   await page.getByRole('link', { name: 'local-block' }).click();
-  await expect(page.locator('#local-block')).toBeInViewport();
+  await expect(page.locator('#b-local-block')).toBeInViewport();
   expect(blobCount()).toBe(before);
 });
 
