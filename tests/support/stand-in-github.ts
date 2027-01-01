@@ -280,20 +280,21 @@ export class StandInGitHub {
           await fulfill({ status: 422, json: { message: this.lastFailure, errors: [] } });
           return;
         }
-        if (content === undefined && body.sha !== undefined) {
+        const delay = this.nextSaveDelay;
+        this.nextSaveDelay = 0;
+        if (delay > 0) await new Promise<void>(resolve => setTimeout(resolve, delay));
+        const currentContent = this.files.get(path);
+        if (currentContent === undefined && body.sha !== undefined) {
           this.lastFailure = 'Not Found';
           await fulfill({ status: 404, json: { message: this.lastFailure } });
           return;
         }
-        if (content !== undefined && body.sha === undefined) {
+        if (currentContent !== undefined && body.sha === undefined) {
           this.lastFailure = `Invalid request.\n\n"${path}" already exists`;
           await fulfill({ status: 422, json: { message: this.lastFailure, errors: [{ resource: 'Repository', code: 'already_exists', field: 'path' }] } });
           return;
         }
-        const delay = this.nextSaveDelay;
-        this.nextSaveDelay = 0;
-        if (delay > 0) await new Promise<void>(resolve => setTimeout(resolve, delay));
-        const currentSha = content === undefined ? undefined : sha1('blob', blobBytes(content));
+        const currentSha = currentContent === undefined ? undefined : sha1('blob', blobBytes(currentContent));
         if (body.sha !== undefined && body.sha !== currentSha) {
           this.lastFailure = 'sha does not match';
           await fulfill({ status: 409, json: { message: this.lastFailure } });
@@ -316,7 +317,7 @@ export class StandInGitHub {
           return;
         }
         const newSha = sha1('blob', Buffer.from(saved, 'utf8'));
-        await fulfill({ status: content === undefined ? 201 : 200, json: { content: { name: path.slice(path.lastIndexOf('/') + 1), path, sha: newSha, size: Buffer.byteLength(saved, 'utf8'), type: 'file' }, commit: { sha: sha1('commit', `${newSha}${body.message}`), message: body.message } } });
+        await fulfill({ status: currentContent === undefined ? 201 : 200, json: { content: { name: path.slice(path.lastIndexOf('/') + 1), path, sha: newSha, size: Buffer.byteLength(saved, 'utf8'), type: 'file' }, commit: { sha: sha1('commit', `${newSha}${body.message}`), message: body.message } } });
         return;
       }
     }

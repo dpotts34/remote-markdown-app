@@ -8,6 +8,7 @@ interface SharedFileList {
   truncated: boolean;
   reload(): void;
   updateSha(path: string, sha: string): void;
+  addFile(path: string, sha: string): void;
 }
 
 const FileListContext = createContext<SharedFileList | null>(null);
@@ -30,6 +31,15 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
 
   function updateSha(path: string, sha: string) {
     setFiles(current => current?.map(file => file.path === path ? { ...file, sha } : file) ?? current);
+  }
+
+  function addFile(path: string, sha: string) {
+    setFiles(current => {
+      if (!current) return current;
+      const existing = current.findIndex(file => file.path === path);
+      if (existing >= 0) return current.map((file, index) => index === existing ? { ...file, sha } : file);
+      return [...current, { path, sha, type: 'blob', name: path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '') }];
+    });
   }
 
   useEffect(() => {
@@ -55,11 +65,11 @@ export function RepositoryFileList({ settings, initialFiles, children }: Props) 
         <p role="alert" class="error">Could not load the file list. Saved drafts may still be available.</p>
         <button onClick={reload}>Try again</button>
       </main>
-      <FileListContext.Provider value={{ files: [], truncated: false, reload, updateSha }}>{children}</FileListContext.Provider>
+      <FileListContext.Provider value={{ files: [], truncated: false, reload, updateSha, addFile }}>{children}</FileListContext.Provider>
     </>;
   }
   if (!files) return <main class="panel loading-panel"><p>Loading your notes…</p></main>;
-  return <FileListContext.Provider value={{ files, truncated, reload, updateSha }}>{children}</FileListContext.Provider>;
+  return <FileListContext.Provider value={{ files, truncated, reload, updateSha, addFile }}>{children}</FileListContext.Provider>;
 }
 
 export function useRepositoryFileList(): SharedFileList {

@@ -1,0 +1,133 @@
+import { expect, test, type Page } from '@playwright/test';
+import { DEFAULT_REPO, FIXTURE_TOKEN, StandInGitHub } from './support/stand-in-github';
+
+async function connected(page: Page, github = new StandInGitHub()) {
+  await github.install(page);
+  await page.goto('/');
+  await page.getByLabel('Notes repository').fill(DEFAULT_REPO);
+  await page.getByLabel('Access token').fill(FIXTURE_TOKEN);
+  await page.getByRole('button', { name: 'Connect repository' }).click();
+  await expect(page.getByRole('heading', { name: 'Folders' })).toBeVisible();
+  return github;
+}
+
+test('a new note starts in its folder and is saved once without fetching its contents', async ({ page }) => {
+  const github = await connected(page);
+  await page.getByRole('link', { name: 'Folder', exact: true }).click();
+  await page.getByRole('button', { name: 'New note' }).click();
+  await expect(page.getByLabel('Folder')).toHaveValue('Folder');
+  await page.getByLabel('Title').fill('Field notes');
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await expect(page.getByLabel('Note text')).toHaveValue('');
+  await page.getByLabel('Note text').fill('# First entry');
+  const priorBlobReads = github.requests.filter(request => request.method === 'GET' && request.path.includes('/git/blobs/')).length;
+  await page.getByRole('button', { name: 'Save' }).click();
+  expect(github.requests.filter(request => request.method === 'GET' && request.path.includes('/git/blobs/'))).toHaveLength(priorBlobReads);
+  await expect(page.getByRole('link', { name: 'Field notes' })).toBeVisible();
+  expect(github.files.get('Folder/Field notes.md')).toBe('# First entry');
+  expect(github.commits.filter(commit => commit.path === 'Folder/Field notes.md')).toHaveLength(1);
+});
+
+test('invalid and case-insensitive duplicate note titles explain the restriction', async ({ page }) => {
+  const github = await connected(page);
+  await page.getByRole('link', { name: 'Folder', exact: true }).click();
+  await page.getByRole('button', { name: 'New note' }).click();
+  const title = page.getByLabel('Title');
+  for (const invalid of ['bad?', 'bad#title', 'bad^title', 'bad[title', 'bad/title', 'bad\\title', 'bad:title', 'bad*title', 'bad"title', 'bad<title', 'bad>title', 'bad|title', 'bad\ntitle', '.hidden', 'trailing.', ' leading', 'NUL', 'COM9', 'LPT1', 'nested', 'a'.repeat(253)]) {
+    await title.fill(invalid);
+    await expect(page.getByRole('button', { name: 'Create note' })).toBeDisabled();
+    await expect(page.getByRole('alert')).toBeVisible();
+  }
+  await title.fill('read ME');
+  await expect(page.getByRole('button', { name: 'Create note' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await page.getByLabel('Note text').fill('safe draft');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('link', { name: 'read ME' })).toBeVisible();
+  await page.getByRole('button', { name: 'New note' }).click();
+  await title.fill('READ ME');
+  await expect(page.getByRole('button', { name: 'Create note' })).toBeDisabled();
+  expect(github.commits.filter(commit => commit.path.toLowerCase() === 'folder/read me.md')).toHaveLength(1);
+});
+
+test('duplicate titles compare Unicode-normalized names', async ({ page }) => {
+  await connected(page, new StandInGitHub({ files: new Map([['Folder/Café.md', 'existing note']]) }));
+  await page.getByRole('link', { name: 'Folder', exact: true }).click();
+  await page.getByRole('button', { name: 'New note' }).click();
+  await page.getByLabel('Title').fill('Cafe\u0301');
+  await expect(page.getByRole('button', { name: 'Create note' })).toBeDisabled();
+  await expect(page.getByText(/different Unicode spelling/i)).toBeVisible();
+});
+
+test('a missing note can be created and a path collision keeps a draft that can be renamed', async ({ page }) => {
+  const github = await connected(page);
+  await page.goto('/#/note/Folder%2FNew%20note.md');
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await expect(page.getByLabel('Title')).toHaveValue('New note');
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await page.getByLabel('Note text').fill('my new text');
+  github.changeFromElsewhere('Folder/New note.md', 'other text');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText(/created elsewhere|choose another name/i)).toBeVisible();
+  await expect(page.getByLabel('Note text')).toHaveValue('my new text');
+  await page.getByRole('button', { name: 'Choose another name' }).click();
+  await page.getByLabel('Title').fill('Different name');
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await expect(page.getByLabel('Note text')).toHaveValue('my new text');
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByText('Draft')).toBeVisible();
+});
+
+test('an unsaved new note survives reload and is findable as a draft in its folder', async ({ page }) => {
+  await connected(page);
+  await page.goto('/#/create/Folder?title=Persistent');
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await page.getByLabel('Note text').fill('kept on this phone');
+  await page.reload();
+  await page.goto('/#/folder/Folder');
+  await expect(page.getByText('Draft')).toBeVisible();
+  await page.getByRole('link', { name: 'Persistent Draft' }).click();
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await expect(page.getByLabel('Note text')).toHaveValue('kept on this phone');
+});
+
+test('a lost create reply is confirmed by reading back the exact saved text', async ({ page }) => {
+  const github = await connected(page);
+  await page.goto('/#/create/Folder?title=Reply%20lost');
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await page.getByLabel('Note text').fill('accepted despite lost reply');
+  github.loseNextSaveReply();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('link', { name: 'Reply lost' })).toBeVisible();
+  expect(github.files.get('Folder/Reply lost.md')).toBe('accepted despite lost reply');
+  expect(github.commits.filter(commit => commit.path === 'Folder/Reply lost.md')).toHaveLength(1);
+});
+
+test('a folder-qualified faded link creates its target folder and note', async ({ page }) => {
+  const github = await connected(page, new StandInGitHub({ files: new Map([
+    ['Folder/Read me.md', 'Open [[Missing folder/New note]].'],
+  ]) }));
+  await page.getByRole('link', { name: 'Folder', exact: true }).click();
+  await page.getByRole('link', { name: 'Read me' }).click();
+  await page.getByRole('link', { name: 'Missing folder/New note' }).click();
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await expect(page.getByLabel('Folder')).toHaveValue('Missing folder');
+  await expect(page.getByLabel('Title')).toHaveValue('New note');
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await page.getByLabel('Note text').fill('followed the link');
+  await page.getByRole('button', { name: 'Save' }).click();
+  expect(github.files.get('Missing folder/New note.md')).toBe('followed the link');
+});
+
+test('a search started from a folder suggests that folder, and a missing attachment offers no note creation', async ({ page }) => {
+  await connected(page, new StandInGitHub({ files: new Map([
+    ['Folder/Read me.md', 'Open [[missing-image.png]].'],
+  ]) }));
+  await page.getByRole('link', { name: 'Folder', exact: true }).click();
+  await page.getByLabel('Find a note').fill('does not exist');
+  await page.getByRole('button', { name: 'New note' }).click();
+  await expect(page.getByLabel('Folder')).toHaveValue('Folder');
+  await page.goto('/#/note/Folder%2FRead%20me.md');
+  await page.getByRole('link', { name: 'missing-image.png' }).click();
+  await expect(page.getByRole('button', { name: 'Create note' })).toHaveCount(0);
+});

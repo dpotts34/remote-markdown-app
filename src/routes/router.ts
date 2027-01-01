@@ -1,6 +1,6 @@
 import { goBack, replaceHistoryState } from './scroll';
 
-export type Route = { screen: 'setup' } | { screen: 'folder'; path: string } | { screen: 'note'; path: string; heading?: string } | { screen: 'search'; query: string };
+export type Route = { screen: 'setup' } | { screen: 'folder'; path: string } | { screen: 'note'; path: string; heading?: string } | { screen: 'search'; query: string; folder: string } | { screen: 'create'; folder: string; title?: string };
 
 export function readRoute(): Route {
   const hash = location.hash.slice(1);
@@ -13,7 +13,16 @@ export function readRoute(): Route {
       const heading = split < 0 ? undefined : decodeURIComponent(target.slice(split + 1));
       return { screen: 'note', path: decodeURIComponent(path), heading };
     }
-    if (hash.startsWith('/search/')) return { screen: 'search', query: decodeURIComponent(hash.slice('/search/'.length)) };
+    if (hash.startsWith('/search/')) {
+      const state = history.state && typeof history.state === 'object' ? history.state as Record<string, unknown> : {};
+      return { screen: 'search', query: decodeURIComponent(hash.slice('/search/'.length)), folder: typeof state.remoteMarkdownSearchOrigin === 'string' ? state.remoteMarkdownSearchOrigin : '' };
+    }
+    if (hash.startsWith('/create/')) {
+      const split = hash.indexOf('?');
+      const target = split < 0 ? hash.slice('/create/'.length) : hash.slice('/create/'.length, split);
+      const params = new URLSearchParams(split < 0 ? '' : hash.slice(split + 1));
+      return { screen: 'create', folder: decodeURIComponent(target), title: params.get('title') ?? undefined };
+    }
     if (hash === '/folder') return { screen: 'folder', path: '' };
   } catch {
     return { screen: 'setup' };
@@ -46,4 +55,9 @@ export function routeTo(screen: 'folder' | 'note' | 'search', path = '', heading
   if (location.hash === next) return;
   location.hash = next;
   if (screen === 'folder') replaceHistoryState({ remoteMarkdownVisibleRows: 100 });
+}
+
+export function routeToCreate(folder: string, title?: string): void {
+  const query = title === undefined ? '' : `?title=${encodeURIComponent(title)}`;
+  location.hash = `#/create/${encodeURIComponent(folder)}${query}`;
 }

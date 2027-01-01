@@ -18,6 +18,7 @@ interface Props {
   path: string;
   heading?: string;
   onBack(): void;
+  onCreate(path: string): void;
   onSaved(path: string, sha: string): void;
 }
 
@@ -34,7 +35,7 @@ interface RenderedContent {
   content: string;
 }
 
-export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: Props) {
+export function NoteScreen({ settings, files, path, heading, onBack, onCreate, onSaved }: Props) {
   const [state, setState] = useState<State>({ path, status: 'loading' });
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -179,7 +180,7 @@ export function NoteScreen({ settings, files, path, heading, onBack, onSaved }: 
   }
 
   if (state.path !== path || state.status === 'loading') return <main class="panel loading-panel"><p>Opening note…</p></main>;
-  if (state.status === 'missing') return <main class="panel note-panel"><p role="alert" class="error">This note does not exist and has no saved draft.</p><button onClick={onBack}>Back</button></main>;
+  if (state.status === 'missing') return <main class="panel note-panel"><p role="alert" class="error">This note does not exist and has no saved draft.</p>{/\.md$/i.test(path) || !path.includes('.') ? <button onClick={() => onCreate(path)}>Create note</button> : null}<button class="secondary-button" onClick={onBack}>Back</button></main>;
   if (state.status === 'unsupported') return <main class="panel note-panel"><p role="alert" class="error">This file can't be shown as text.</p><button onClick={onBack}>Back</button></main>;
   if (state.status === 'error') return <main class="panel note-panel"><p role="alert" class="error">{state.message}</p><button onClick={onBack}>Back</button></main>;
 
