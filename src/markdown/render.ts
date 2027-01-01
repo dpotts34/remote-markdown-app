@@ -1,6 +1,8 @@
 import MarkdownIt, { type Token } from 'markdown-it';
 import taskLists from 'markdown-it-task-lists';
 import type { NoteFile } from '../files/file-list';
+
+import { resolveAttachmentLink } from './resolve-note-link';
 import { sanitizeMarkdown } from './sanitize';
 import { wikilinks } from './wikilinks';
 import { embedPlaceholders } from './embed-placeholders';
@@ -21,10 +23,10 @@ export interface MarkdownEnricher {
 function createMarkdown(enrichers: MarkdownEnricher[] = []): MarkdownIt {
   const markdown = new MarkdownIt({ html: false, linkify: true, breaks: false }).use(taskLists, { enabled: false });
   markdown.use(embedPlaceholders).use(wikilinks).use(noteLinks).use(callouts).use(highlights).use(tags).use(comments).use(headingAnchors).use(taskSourceLines);
-  markdown.disable('image');
+
   markdown.validateLink = value => {
     const pathname = value.split(/[?#]/, 1)[0];
-    if (!value.startsWith('/') && !value.includes(':') && pathname.toLowerCase().endsWith('.md')) return true;
+    if (!value.startsWith('/') && !value.includes(':') && /\.(?:md|png|jpe?g|gif|webp|bmp|ico|svg|avif|heic|pdf)$/i.test(pathname)) return true;
     try {
       const link = new URL(value, location.href);
       return ['http:', 'https:', 'mailto:'].includes(link.protocol) && /^(https?:\/\/|mailto:)/i.test(value);
@@ -84,15 +86,6 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!);
 }
 
-export function renderMarkdown(source: string, files?: NoteFile[], currentPath?: string): string {
-  const document = propertiesBlock(source);
-  const markdown = createMarkdown();
-  const environment = { files, currentPath, sourceLineOffset: document.lineOffset };
-  const tokens = markdown.parse(document.source, environment);
-  const rendered = markdown.renderer.render(tokens, markdown.options, environment);
-  return sanitizeMarkdown(document.properties + rendered);
-}
-
 export async function renderMarkdownAsync(
   source: string,
   files?: NoteFile[],
@@ -103,8 +96,48 @@ export async function renderMarkdownAsync(
   const markdown = createMarkdown([...enrichers]);
   const environment = { files, currentPath, sourceLineOffset: document.lineOffset };
   const tokens = markdown.parse(document.source, environment);
+  if (files && currentPath) {
+
+    prepareImages(tokens, files, currentPath);
+    for (const token of tokens) if (token.children) prepareImages(token.children, files, currentPath);
+  }
   for (const enricher of enrichers) {
     if (enricher.hasRelevantTokens(tokens)) await enricher.enrich(tokens, markdown);
   }
   return sanitizeMarkdown(document.properties + markdown.renderer.render(tokens, markdown.options, environment));
+}
+function prepareImages(tokens: Token[], files: NoteFile[], currentPath: string): void {
+  for (const token of tokens) {
+    if (token.type !== 'image') continue;
+    token.attrs ??= [];
+    const source = token.attrGet('src') ?? '';
+    const alt = token.attrGet('alt') || token.content || '';
+    const size = /\|(\d+)(?:x(\d+))?$/.exec(alt);
+    if (size) {
+      token.attrSet('alt', alt.slice(0, size.index));
+      token.attrSet('width', size[1]);
+      if (size[2]) token.attrSet('height', size[2]);
+    }
+    if (/^https:\/\//i.test(source)) {
+      token.attrSet('referrerpolicy', 'no-referrer');
+      token.attrSet('loading', 'lazy');
+      continue;
+    }
+    const resolved = resolveAttachmentLink(source, files, currentPath);
+    const file = resolved && files.find(item => item.type === 'blob' && item.path === resolved.path);
+    if (!file || !/\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|heic)$/i.test(file.path)) {
+      token.type = 'text';
+      token.tag = '';
+      token.nesting = 0;
+      token.content = `Missing or unsupported attachment: ${source}`;
+      token.attrs = null;
+      continue;
+    }
+    token.attrSet('data-attachment-path', file.path);
+    token.attrSet('data-attachment-name', file.name);
+    token.attrSet('loading', 'lazy');
+    token.attrSet('decoding', 'async');
+    token.attrSet('alt', alt.replace(/\|(\d+)(?:x(\d+))?$/, '') || file.name);
+    token.attrSet('class', 'private-attachment');
+  }
 }

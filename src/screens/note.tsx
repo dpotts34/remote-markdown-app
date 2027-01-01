@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { getBlob } from '../github/api';
+import { observeAttachments } from '../attachments/lazy-attachments';
 import { isTextFile, type NoteFile } from '../files/file-list';
 import { NotTextError } from '../files/text-content';
 import { diagramEnricher } from '../markdown/diagram-enricher';
@@ -28,10 +29,13 @@ type State =
 export function NoteScreen({ settings, files, path, heading, onBack }: Props) {
   const [state, setState] = useState<State>({ path, status: 'loading' });
   const article = useRef<HTMLElement>(null);
+  const attachmentCache = useRef(new Map<string, Promise<Blob>>());
   const title = path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');
+
 
   useEffect(() => {
     let active = true;
+
     setState({ path, status: 'loading' });
     const [owner, repo] = settings.repo.split('/');
     async function openNote() {
@@ -54,6 +58,17 @@ export function NoteScreen({ settings, files, path, heading, onBack }: Props) {
     void openNote();
     return () => { active = false; };
   }, [settings, files, path]);
+
+  useEffect(() => {
+    if (state.path !== path || state.status !== 'ready' || !article.current) return;
+    return observeAttachments(article.current, {
+      owner: settings.repo.split('/')[0],
+      repo: settings.repo.split('/')[1],
+      token: settings.token,
+      files,
+      cache: attachmentCache.current,
+    });
+  }, [state, path, settings.repo, settings.token, files]);
 
   useEffect(() => {
     if (state.path !== path || state.status === 'loading') return;

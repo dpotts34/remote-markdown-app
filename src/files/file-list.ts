@@ -31,8 +31,12 @@ export function isHidden(path: string): boolean {
   return false;
 }
 
+export function isAttachment(path: string): boolean {
+  return /\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|heic|pdf)$/i.test(path);
+}
+
 export function isTextFile(path: string): boolean {
-  return !/\.(?:png|jpe?g|gif|webp|bmp|ico|pdf|zip|7z|rar|gz|bz2|xz|tar|mp3|wav|flac|ogg|m4a|mp4|m4v|mov|avi|mkv|webm|woff2?|ttf|otf|eot|wasm|exe|dll|so|dylib|class|jar|psd|heic|avif|sqlite|db|docx|xlsx|pptx|pages)$/i.test(path);
+  return !/\.(?:png|jpe?g|gif|webp|bmp|ico|svg|pdf|zip|7z|rar|gz|bz2|xz|tar|mp3|wav|flac|ogg|m4a|mp4|m4v|mov|avi|mkv|webm|woff2?|ttf|otf|eot|wasm|exe|dll|so|dylib|class|jar|psd|heic|avif|sqlite|db|docx|xlsx|pptx|pages)$/i.test(path);
 }
 
 export function childrenOf(files: NoteFile[], folder: string, showHidden = false): NoteFile[] {
@@ -40,7 +44,7 @@ export function childrenOf(files: NoteFile[], folder: string, showHidden = false
   const children = new Map<string, NoteFile>();
   for (const file of files) {
     if (!showHidden && isHidden(file.path)) continue;
-    if (file.type !== 'tree' && (file.type !== 'blob' || !(file.path.toLowerCase().endsWith('.md') || isTextFile(file.path)))) continue;
+    if (file.type !== 'tree' && (file.type !== 'blob' || !(file.path.toLowerCase().endsWith('.md') || isTextFile(file.path) || isAttachment(file.path)))) continue;
     if (!file.path.startsWith(prefix)) continue;
     const remainder = file.path.slice(prefix.length);
     if (!remainder) continue;
