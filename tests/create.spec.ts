@@ -92,6 +92,21 @@ test('an unsaved new note survives reload and is findable as a draft in its fold
   await expect(page.getByLabel('Note text')).toHaveValue('kept on this phone');
 });
 
+test('new-note drafts are listed by name before sign-out removes them', async ({ page }) => {
+  await connected(page);
+  await page.goto('/#/create/Folder?title=Unsaved%20note');
+  await page.getByRole('button', { name: 'Create note' }).click();
+  await page.getByLabel('Note text').fill('unsaved text');
+  await page.goto('/#/folder/Folder');
+  await expect(page.getByRole('link', { name: 'Unsaved note Draft' })).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Folder/Unsaved note.md')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Sign out and remove drafts' }).click();
+  await expect(page.getByRole('button', { name: 'Connect repository' })).toBeVisible();
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('remote-markdown-draft:')))).toEqual([]);
+});
+
 test('a lost create reply is confirmed by reading back the exact saved text', async ({ page }) => {
   const github = await connected(page);
   await page.goto('/#/create/Folder?title=Reply%20lost');
