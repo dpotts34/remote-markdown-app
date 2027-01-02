@@ -81,10 +81,12 @@ button:disabled { opacity: .65; cursor: wait; }
 .refresh-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; }
 .refresh-button, .change-notice { min-height: 44px; background: var(--accent-soft); color: var(--link); }
 .refresh-button { display: grid; place-items: center; width: 44px; padding: 0; border-radius: 50%; }
-.change-notice { padding: 6px 12px; font-size: .82rem; }
-@media (prefers-reduced-motion: no-preference) { .refresh-button:disabled svg { animation: refreshing 1s linear infinite; } }
+.change-notice { padding: 6px 12px; background: var(--highlight); color: var(--text); font-size: .82rem; }
+@media (prefers-reduced-motion: no-preference) { .refresh-button:disabled svg, .refresh-progress .is-refreshing::before { animation: refreshing 1s linear infinite; } }
 @keyframes refreshing { to { transform: rotate(360deg); } }
-.pull-prompt { margin: 4px 0 10px; color: var(--text-muted); text-align: center; font-size: .82rem; }
+.refresh-progress { position: fixed; z-index: 25; inset: calc(10px + env(safe-area-inset-top, 0px)) 12px auto; display: flex; justify-content: center; pointer-events: none; }
+.refresh-progress span { display: flex; align-items: center; gap: 9px; padding: 11px 18px; border-radius: 999px; background: var(--link); color: var(--surface); font-size: .95rem; font-weight: 700; box-shadow: 0 6px 22px rgb(0 0 0 / 28%); }
+.refresh-progress .is-refreshing::before { content: ""; width: 16px; height: 16px; border: 2.5px solid; border-right-color: transparent; border-radius: 50%; }
 .refresh-error { margin: 4px 0 12px; color: var(--error-text); font-size: .86rem; }
 .screen-header h1 { margin: 3px 0 0; }
 .back-button { width: 44px; min-width: 44px; padding: 0; border-radius: 50%; background: var(--accent-soft); color: var(--link); font-size: 2rem; line-height: 1; }

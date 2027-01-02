@@ -144,7 +144,9 @@ test('pulling down at the top refreshes the open note', async ({ page }) => {
     Object.defineProperty(window, 'scrollY', { configurable: true, value: -60 });
     dispatchTouch('touchmove', [touch(130)], [touch(130)]);
   });
-  await expect(page.getByText('Release to refresh')).toBeVisible();
+  const progress = page.locator('.refresh-progress');
+  await expect(progress).toHaveText('Release to refresh');
+  github.delayNextTree(400);
   await page.evaluate(() => {
     const event = new Event('touchend', { bubbles: true }) as TouchEvent;
     Object.defineProperties(event, {
@@ -153,7 +155,27 @@ test('pulling down at the top refreshes the open note', async ({ page }) => {
     });
     document.body.dispatchEvent(event);
   });
+  await expect(progress).toHaveText('Refreshing…');
   await expect(page.getByRole('heading', { name: 'Refreshed by gesture' })).toBeVisible();
+  await expect(progress).toHaveText('Updated with the latest changes');
+  await expect(progress).toBeEmpty();
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(progress).toHaveText('Already up to date');
+});
+
+test('a refresh after the change notice says it updated, and a failed one never does', async ({ page }) => {
+  const github = new StandInGitHub();
+  await connect(page, github);
+  const progress = page.locator('.refresh-progress');
+  github.changeFromElsewhere('Folder/Read me.md', '# Newer');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.getByRole('button', { name: 'Changes available' }).click();
+  await expect(progress).toHaveText('Updated with the latest changes');
+  await expect(progress).toBeEmpty();
+  github.goOffline();
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.locator('.refresh-error')).toBeVisible();
+  await expect(progress).toBeEmpty();
 });
 
 test('a save during refresh keeps the newly saved file SHA', async ({ page }) => {

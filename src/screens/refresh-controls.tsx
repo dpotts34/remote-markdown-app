@@ -12,9 +12,6 @@ export function RefreshControls() {
 }
 
 export function RefreshMessages() {
-  const { pullPrompt, refreshError } = useRepositoryFileList();
-  return <>
-    {pullPrompt && <p role="status" class="pull-prompt">{pullPrompt}</p>}
-    {refreshError && <p role="status" class="refresh-error">{refreshError}</p>}
-  </>;
+  const { refreshError } = useRepositoryFileList();
+  return refreshError ? <p role="status" class="refresh-error">{refreshError}</p> : null;
 }

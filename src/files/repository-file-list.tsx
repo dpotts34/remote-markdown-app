@@ -18,7 +18,6 @@ interface SharedFileList {
   refreshing: boolean;
   changed: boolean;
   refreshError: string;
-  pullPrompt: string;
   refresh(): void;
   recordSave: UpdateFileSha;
   /** Resolves to the list as it is on GitHub now. */
@@ -41,6 +40,7 @@ export function RepositoryFileList({ settings, initialFiles, retrySignal, childr
   const [failed, setFailed] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState('');
+  const [refreshResult, setRefreshResult] = useState('');
   const [changed, setChanged] = useState(false);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const known = useRef<ChangeCheck | null>(initialFiles ? { commitSha: initialFiles.commitSha, etag: initialFiles.etag } : null);
@@ -57,6 +57,8 @@ export function RepositoryFileList({ settings, initialFiles, retrySignal, childr
     if (refreshingRef.current) return;
     refreshingRef.current = true;
     setRefreshing(true);
+    setRefreshResult('');
+    const shownCommit = known.current?.commitSha;
     const currentSettings = currentSettingsRef.current;
     try {
       let commitAtRequest = known.current?.commitSha;
@@ -69,6 +71,7 @@ export function RepositoryFileList({ settings, initialFiles, retrySignal, childr
       setFiles(result.files);
       setTruncated(result.truncated);
       known.current = { commitSha: result.commitSha, etag: result.etag };
+      setRefreshResult(changed || result.commitSha !== shownCommit ? 'Updated with the latest changes' : 'Already up to date');
       setChanged(false);
       setRefreshError('');
       setRefreshVersion(version => version + 1);
@@ -94,6 +97,11 @@ export function RepositoryFileList({ settings, initialFiles, retrySignal, childr
   };
 
   const pullPrompt = usePullRefresh(refresh, files !== null);
+  useEffect(() => {
+    if (!refreshResult) return;
+    const timer = setTimeout(() => setRefreshResult(''), 3_000);
+    return () => clearTimeout(timer);
+  }, [refreshResult]);
 
   async function currentFiles(): Promise<RepoEntry[]> {
     const { repo, branch, token } = currentSettingsRef.current;
@@ -172,7 +180,7 @@ export function RepositoryFileList({ settings, initialFiles, retrySignal, childr
   }, [settings.repo, settings.branch, settings.token, files !== null]);
 
   const value: SharedFileList = {
-    files: files ?? [], loaded: files !== null, truncated, refreshVersion, refreshing, changed, refreshError, pullPrompt, refresh, recordSave, currentFiles,
+    files: files ?? [], loaded: files !== null, truncated, refreshVersion, refreshing, changed, refreshError, refresh, recordSave, currentFiles,
   };
   if (failed) {
     return <>
@@ -184,7 +192,11 @@ export function RepositoryFileList({ settings, initialFiles, retrySignal, childr
     </>;
   }
   if (!files) return <main class="panel loading-panel"><p>Loading your notes…</p></main>;
-  return <FileListContext.Provider value={value}>{children}</FileListContext.Provider>;
+  const progress = refreshing ? 'Refreshing…' : pullPrompt || refreshResult;
+  return <FileListContext.Provider value={value}>
+    <div aria-live="polite" class="refresh-progress">{progress && <span class={refreshing ? 'is-refreshing' : undefined}>{progress}</span>}</div>
+    {children}
+  </FileListContext.Provider>;
 }
 
 export function useRepositoryFileList(): SharedFileList {
